@@ -67,10 +67,12 @@ type wlWindowState struct {
 		activated     bool
 		maximized     bool
 		fullscreen    bool
+		suspended     bool
 		// mandatory reports whether the compositor requires the size, which
-		// is true while the window is maximized, fullscreen, tiled or
-		// resized by the user.
+		// is true while the window is maximized, fullscreen or tiled.
 		mandatory bool
+		// resizing reports whether the user is resizing the window.
+		resizing bool
 	}
 
 	// configured reports whether the compositor has configured the
@@ -94,6 +96,13 @@ type wlWindowState struct {
 	// wantMaximized holds a request to maximize that came before the
 	// window had its shell objects.
 	wantMaximized bool
+
+	// suspended reports whether the compositor has said that nobody can
+	// see the window, which is the case for a minimized window.
+	suspended bool
+
+	// The decorations of the window. See wl_decoration_linbsd.go.
+	decoration wlWindowDecoration
 
 	// focused is the last focus state reported to the shared core.
 	focused bool
@@ -156,6 +165,22 @@ type wlLibraryState struct {
 	xdgOutputManager       uintptr // zxdg_output_manager_v1
 	cursorShapeManager     uintptr // wp_cursor_shape_manager_v1
 	cursorShapeDevice      uintptr // wp_cursor_shape_device_v1
+	subcompositor          uintptr // wl_subcompositor
+	shm                    uintptr // wl_shm
+	singlePixelManager     uintptr // wp_single_pixel_buffer_manager_v1
+	decorationManager      uintptr // zxdg_decoration_manager_v1
+
+	// The library that draws decorations on compositors that draw none.
+	libdecor libdecorState
+	// The decorations that the user asked for with the environment
+	// variable, or an empty string.
+	decorationRequest string
+	// The decoration surface that the pointer is over, and the pointer
+	// position on it in logical coordinates.
+	decorationFocus    *Window
+	decorationEdge     wlDecorationEdge
+	decorationPointerX float64
+	decorationPointerY float64
 
 	// Every wl_output that the compositor has announced, including the
 	// ones that the shared core does not know yet.

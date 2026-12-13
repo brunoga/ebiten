@@ -148,3 +148,17 @@ func ScancodeName(scancode int) (string, error) {
 }
 
 func KeyScancode(key Key) int { return platformGetKeyScancodeWayland(key) }
+
+const (
+	DecorationEdgeTop    = int(wlDecorationEdgeTop)
+	DecorationEdgeLeft   = int(wlDecorationEdgeLeft)
+	DecorationEdgeRight  = int(wlDecorationEdgeRight)
+	DecorationEdgeBottom = int(wlDecorationEdgeBottom)
+
+	CursorShapeDefault = wlCursorShapeDefault
+)
+
+// DecorationAction calls decorationAction.
+func DecorationAction(edge int, x, y float64, contentWidth int, resizable bool) (resizeEdge uint32, shape uint32) {
+	return decorationAction(wlDecorationEdge(edge), x, y, contentWidth, resizable)
+}

@@ -122,6 +122,12 @@ var (
 	wlOutputInterface     uintptr
 	wlPointerInterface    uintptr
 	wlKeyboardInterface   uintptr
+
+	wlSubcompositorInterface uintptr
+	wlSubsurfaceInterface    uintptr
+	wlShmInterface           uintptr
+	wlShmPoolInterface       uintptr
+	wlBufferInterface        uintptr
 )
 
 // loadWaylandLibraries opens libwayland-client and libwayland-egl and
@@ -199,6 +205,11 @@ func loadWaylandLibraries() error {
 	data(&wlOutputInterface, "wl_output_interface")
 	data(&wlPointerInterface, "wl_pointer_interface")
 	data(&wlKeyboardInterface, "wl_keyboard_interface")
+	data(&wlSubcompositorInterface, "wl_subcompositor_interface")
+	data(&wlSubsurfaceInterface, "wl_subsurface_interface")
+	data(&wlShmInterface, "wl_shm_interface")
+	data(&wlShmPoolInterface, "wl_shm_pool_interface")
+	data(&wlBufferInterface, "wl_buffer_interface")
 
 	if missing != "" {
 		return fmt.Errorf("glfw: wayland: the symbol %s is missing: %w", missing, APIUnavailable)
