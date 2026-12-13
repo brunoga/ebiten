@@ -19,9 +19,11 @@ package ui
 import (
 	"errors"
 	"fmt"
+	"math"
 	"os/exec"
 	"runtime"
 	"strings"
+	"sync/atomic"
 
 	"github.com/hajimehoshi/ebiten/v2/internal/color"
 	"github.com/hajimehoshi/ebiten/v2/internal/colormode"
@@ -183,7 +185,73 @@ func glfwMonitorSizeInGLFWPixels(m *glfw.Monitor) (int, int, error) {
 	return w, h, nil
 }
 
+// onWayland reports whether GLFW runs on its Wayland platform. It is set on the main thread when
+// the monitors are read for the first time, which is before any size is converted, and it is read
+// from any thread.
+var onWayland atomic.Bool
+
+// waylandScaleDenominator is the denominator of every scale on Wayland. The fractional-scale
+// protocol gives a scale as a number of 120ths, so that 160 is a scale of 133%.
+const waylandScaleDenominator = 120
+
+// monitorDeviceScaleFactor returns the device scale factor of a monitor with the given content scale.
+func monitorDeviceScaleFactor(contentScale float32) float64 {
+	wayland := glfw.GetPlatform() == glfw.PlatformWayland
+	onWayland.Store(wayland)
+	if wayland {
+		return waylandScaleFactor(contentScale)
+	}
+	return float64(contentScale)
+}
+
+// waylandScaleFactor returns the scale that GLFW gives as a float32 with the precision of a
+// float64, and never above the true scale.
+//
+// A scale on Wayland is a number of 120ths. Few of them are exact in binary: 160/120 is not, while
+// the usual scales of Windows, such as 1.25 and 1.5, are. As a float32, 160/120 is too large by
+// 4e-8, and a game that multiplies a size by it gets 1200.00004 for 900, which is 1201 pixels once
+// it is rounded up.
+//
+// The nearest float64 is not enough either, because it can be above the true scale by its last
+// bit: 30 times the nearest float64 to 124/120 is 31.000000000000004. The result is therefore the
+// largest float64 that is not above the true scale. A size times this scale is then never above
+// the true product, so a product that is a whole number of pixels never rounds up to the next
+// one.
+func waylandScaleFactor(contentScale float32) float64 {
+	n := math.Round(float64(contentScale) * waylandScaleDenominator)
+	scale := n / waylandScaleDenominator
+	// The fused multiply-add gives the sign of scale*120 - n without a rounding of the product.
+	if math.FMA(scale, waylandScaleDenominator, -n) > 0 {
+		scale = math.Nextafter(scale, 0)
+	}
+	return scale
+}
+
+// dipFromPixelWithoutExcess converts pixels to device-independent pixels so that the way back
+// never ends above the pixels: the result times the scale is the given pixels or a hair less,
+// never more.
+//
+// A plain division does not promise that. The quotient is rounded, the product is rounded again,
+// and for one size in twenty the product comes out one bit above the pixels. A game that sizes its
+// offscreen as the outside size times the scale, rounded up, then gets an offscreen that is one
+// pixel larger than its window, which Ebitengine has to scale instead of copy.
+func dipFromPixelWithoutExcess(x float64, deviceScaleFactor float64) float64 {
+	d := x / deviceScaleFactor
+	if deviceScaleFactor <= 0 || math.IsInf(d, 0) || math.IsNaN(d) {
+		return d
+	}
+	// One step is enough in every case that the tests cover. The loop is there so that the
+	// promise does not depend on that.
+	for i := 0; i < 4 && math.Abs(d*deviceScaleFactor) > math.Abs(x); i++ {
+		d = math.Nextafter(d, 0)
+	}
+	return d
+}
+
 func dipFromGLFWPixel(x float64, deviceScaleFactor float64) float64 {
+	if onWayland.Load() {
+		return dipFromPixelWithoutExcess(x, deviceScaleFactor)
+	}
 	return x / deviceScaleFactor
 }
 
