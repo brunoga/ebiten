@@ -340,6 +340,9 @@ func (u *glfwBackend) setWindowMonitor(monitor *Monitor) error {
 	if err := u.window.SetPos(mx+px, my+py); err != nil {
 		return err
 	}
+	// The window is on another monitor now, so the monitor that was current a moment ago is no
+	// longer the answer. Without this, the fullscreen below would return to the old monitor.
+	u.cachedCurrentMonitor = nil
 
 	if fullscreen {
 		// Calling setFullscreen immediately might not work well, especially on Linux (#2778).
