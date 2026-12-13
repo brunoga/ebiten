@@ -3,7 +3,7 @@
 // SPDX-FileCopyrightText: 2006-2019 Camilla Löwy <elmindreda@glfw.org>
 // SPDX-FileCopyrightText: 2026 The Ebitengine Authors
 
-//go:build (freebsd || linux || netbsd) && !ebitenginewayland
+//go:build freebsd || linux || netbsd
 
 package glfw
 
@@ -327,7 +327,7 @@ func initGLX() error {
 // terminateGLX terminates GLX.
 func terminateGLX() {
 	// NOTE: This function must not call any X11 functions, as it is called
-	//       after XCloseDisplay (see platformTerminate for details)
+	//       after XCloseDisplay (see platformTerminateX11 for details)
 
 	glx := &_glfw.platformContext.glx
 	if glx.handle != 0 {

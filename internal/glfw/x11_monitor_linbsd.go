@@ -3,7 +3,7 @@
 // SPDX-FileCopyrightText: 2006-2019 Camilla Löwy <elmindreda@glfw.org>
 // SPDX-FileCopyrightText: 2026 The Ebitengine Authors
 
-//go:build (freebsd || linux || netbsd) && !ebitenginewayland
+//go:build freebsd || linux || netbsd
 
 package glfw
 
@@ -217,7 +217,7 @@ func setVideoModeX11(monitor *Monitor, desired *VidMode) error {
 	if best == nil {
 		return nil
 	}
-	current := monitor.platformGetVideoMode()
+	current := monitor.platformGetVideoModeX11()
 	if current != nil && current.equals(best) {
 		return nil
 	}
@@ -311,7 +311,7 @@ func restoreVideoModeX11(monitor *Monitor) {
 	monitor.platform.oldMode = _None
 }
 
-func (m *Monitor) platformGetMonitorPos() (xpos, ypos int, ok bool) {
+func (m *Monitor) platformGetMonitorPosX11() (xpos, ypos int, ok bool) {
 	if !_glfw.platformWindow.randr.available || _glfw.platformWindow.randr.monitorBroken {
 		return 0, 0, false
 	}
@@ -332,11 +332,11 @@ func (m *Monitor) platformGetMonitorPos() (xpos, ypos int, ok bool) {
 	return int(ci.X), int(ci.Y), true
 }
 
-func (m *Monitor) platformGetMonitorContentScale() (xscale, yscale float32, err error) {
+func (m *Monitor) platformGetMonitorContentScaleX11() (xscale, yscale float32, err error) {
 	return _glfw.platformWindow.contentScaleX, _glfw.platformWindow.contentScaleY, nil
 }
 
-func (m *Monitor) platformGetMonitorWorkarea() (xpos, ypos, width, height int) {
+func (m *Monitor) platformGetMonitorWorkareaX11() (xpos, ypos, width, height int) {
 	display := _glfw.platformWindow.display
 
 	var areaX, areaY, areaWidth, areaHeight int32
@@ -426,11 +426,11 @@ func (m *Monitor) platformGetMonitorWorkarea() (xpos, ypos, width, height int) {
 	return int(areaX), int(areaY), int(areaWidth), int(areaHeight)
 }
 
-func (m *Monitor) platformAppendVideoModes(monitors []*VidMode) ([]*VidMode, error) {
+func (m *Monitor) platformAppendVideoModesX11(monitors []*VidMode) ([]*VidMode, error) {
 	result := monitors
 
 	if !_glfw.platformWindow.randr.available || _glfw.platformWindow.randr.monitorBroken {
-		return append(result, m.platformGetVideoMode()), nil
+		return append(result, m.platformGetVideoModeX11()), nil
 	}
 
 	display := _glfw.platformWindow.display
@@ -482,7 +482,7 @@ func (m *Monitor) platformAppendVideoModes(monitors []*VidMode) ([]*VidMode, err
 	return result, nil
 }
 
-func (m *Monitor) platformGetVideoMode() *VidMode {
+func (m *Monitor) platformGetVideoModeX11() *VidMode {
 	display := _glfw.platformWindow.display
 
 	var mode VidMode

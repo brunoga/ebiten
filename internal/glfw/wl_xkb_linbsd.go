@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//go:build (freebsd || linux || netbsd) && ebitenginewayland
+//go:build freebsd || linux || netbsd
 
 package glfw
 
@@ -100,7 +100,7 @@ type xkbState struct {
 // initXkb loads libxkbcommon. It reports nothing when the library is
 // missing, because the platform works without it.
 func initXkb() {
-	xkb := &_glfw.platformWindow.xkb
+	xkb := &_glfw.platformWindow.wl.xkb
 
 	var handle uintptr
 	for _, name := range []string{"libxkbcommon.so.0", "libxkbcommon.so"} {
@@ -182,7 +182,7 @@ func composeLocale() string {
 
 // terminateXkb frees everything that initXkb and setKeymap have created.
 func terminateXkb() {
-	xkb := &_glfw.platformWindow.xkb
+	xkb := &_glfw.platformWindow.wl.xkb
 	if xkb.handle == 0 {
 		return
 	}
@@ -208,7 +208,7 @@ func terminateXkb() {
 // setKeymapFromFd reads the keymap that a wl_keyboard keymap event carries.
 // It does not close the file descriptor.
 func setKeymapFromFd(fd int, size int) {
-	if _glfw.platformWindow.xkb.handle == 0 || size <= 0 {
+	if _glfw.platformWindow.wl.xkb.handle == 0 || size <= 0 {
 		return
 	}
 	// From version 7 of wl_seat the file must be mapped privately. A
@@ -227,7 +227,7 @@ func setKeymapFromFd(fd int, size int) {
 // keyboard. It reports whether the text was a valid keymap. The old keymap
 // stays when the new one is not valid.
 func setKeymap(text []byte) bool {
-	xkb := &_glfw.platformWindow.xkb
+	xkb := &_glfw.platformWindow.wl.xkb
 	if xkb.handle == 0 {
 		return false
 	}
@@ -319,7 +319,7 @@ var coreModifierIndexes = modifierIndexes{
 // updateModifiers handles the masks of a wl_keyboard modifiers event and
 // returns the GLFW modifier bits.
 func updateModifiers(depressed, latched, locked, group uint32) ModifierKey {
-	xkb := &_glfw.platformWindow.xkb
+	xkb := &_glfw.platformWindow.wl.xkb
 	if xkb.state == 0 {
 		return modifiersFromMask(depressed|latched|locked, coreModifierIndexes)
 	}
@@ -349,7 +349,7 @@ func updateModifiers(depressed, latched, locked, group uint32) ModifierKey {
 // the symbol that the key press produces, which is no symbol while a
 // sequence is still open.
 func composeSymbol(keysym uint32) uint32 {
-	xkb := &_glfw.platformWindow.xkb
+	xkb := &_glfw.platformWindow.wl.xkb
 	if keysym == xkbKeyNoSymbol || xkb.composeState == 0 {
 		return keysym
 	}
@@ -370,7 +370,7 @@ func composeSymbol(keysym uint32) uint32 {
 // current state of the keyboard. ok is false when the press produces no
 // text.
 func textForKey(scancode int) (codepoint rune, ok bool) {
-	xkb := &_glfw.platformWindow.xkb
+	xkb := &_glfw.platformWindow.wl.xkb
 	if xkb.state == 0 {
 		return 0, false
 	}
@@ -382,15 +382,15 @@ func textForKey(scancode int) (codepoint rune, ok bool) {
 	return keySym2Unicode(keysym)
 }
 
-// inputText reports the text of a key press to the shared core. Text that
+// inputTextWayland reports the text of a key press to the shared core. Text that
 // is typed with Control or Alt held is a shortcut, so only the callback
 // that also receives the modifiers gets it.
-func (w *Window) inputText(scancode int) {
+func (w *Window) inputTextWayland(scancode int) {
 	codepoint, ok := textForKey(scancode)
 	if !ok {
 		return
 	}
-	mods := _glfw.platformWindow.modifiers
+	mods := _glfw.platformWindow.wl.modifiers
 	plain := mods&(ModControl|ModAlt) == 0
 	w.inputChar(codepoint, mods, plain)
 }
@@ -398,7 +398,7 @@ func (w *Window) inputText(scancode int) {
 // keyRepeats reports whether a key repeats while it is held. Without a
 // keymap every key repeats except the modifiers and the lock keys.
 func keyRepeats(scancode int) bool {
-	wl := &_glfw.platformWindow
+	wl := &_glfw.platformWindow.wl
 	if wl.xkb.keymap != 0 {
 		return wl.xkb.keymapKeyRepeats(wl.xkb.keymap, uint32(scancode)+xkbKeycodeOffset) == 1
 	}
@@ -418,7 +418,7 @@ func keyRepeats(scancode int) bool {
 // scancodeName returns the text on the key in the current layout, without
 // modifiers, or an empty string when the key has no printable name.
 func scancodeName(scancode int) string {
-	xkb := &_glfw.platformWindow.xkb
+	xkb := &_glfw.platformWindow.wl.xkb
 	if xkb.state == 0 {
 		return ""
 	}
@@ -526,7 +526,7 @@ func (r *keyRepeat) take(now time.Time) int {
 // fireKeyRepeats reports the repeats that are due to the window that has
 // the keyboard.
 func fireKeyRepeats() {
-	wl := &_glfw.platformWindow
+	wl := &_glfw.platformWindow.wl
 
 	n := wl.repeat.take(time.Now())
 	if n == 0 {
@@ -539,7 +539,7 @@ func fireKeyRepeats() {
 	}
 
 	scancode := wl.repeat.scancode
-	key := translateKey(scancode)
+	key := translateKeyWayland(scancode)
 	for range n {
 		// The shared core turns the press of a key that is already down
 		// into a repeat. It does not track an unknown key, so the platform
@@ -549,7 +549,7 @@ func fireKeyRepeats() {
 		} else {
 			window.inputKey(key, scancode, Press, wl.modifiers)
 		}
-		window.inputText(scancode)
+		window.inputTextWayland(scancode)
 
 		// A callback may have ended the repeat.
 		if !wl.repeat.active || wl.keyboardFocus != window {
@@ -558,9 +558,9 @@ func fireKeyRepeats() {
 	}
 }
 
-// translateKey returns the GLFW key of a Linux key code.
-func translateKey(scancode int) Key {
-	wl := &_glfw.platformWindow
+// translateKeyWayland returns the GLFW key of a Linux key code.
+func translateKeyWayland(scancode int) Key {
+	wl := &_glfw.platformWindow.wl
 	if scancode < 0 || scancode >= len(wl.keycodes) {
 		return KeyUnknown
 	}

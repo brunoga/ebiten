@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//go:build (freebsd || linux || netbsd) && ebitenginewayland
+//go:build freebsd || linux || netbsd
 
 package glfw
 
@@ -26,7 +26,7 @@ import (
 
 // addOutput binds a wl_output global.
 func addOutput(name uint32, version uint32) {
-	wl := &_glfw.platformWindow
+	wl := &_glfw.platformWindow.wl
 
 	if version < 2 {
 		// Version 1 has no done event, so the platform could not tell when
@@ -35,13 +35,13 @@ func addOutput(name uint32, version uint32) {
 	}
 
 	monitor := &Monitor{}
-	monitor.platform.name = name
-	monitor.platform.scale = 1
-	monitor.platform.output = wlBind(name, wlOutputInterface, min(version, wlOutputMaxVersion))
-	if monitor.platform.output == 0 {
+	monitor.platform.wl.name = name
+	monitor.platform.wl.scale = 1
+	monitor.platform.wl.output = wlBind(name, wlOutputInterface, min(version, wlOutputMaxVersion))
+	if monitor.platform.wl.output == 0 {
 		return
 	}
-	wlAddListener(monitor.platform.output, outputListener)
+	wlAddListener(monitor.platform.wl.output, outputListener)
 	wl.outputs = append(wl.outputs, monitor)
 	monitor.addXdgOutput()
 }
@@ -49,26 +49,26 @@ func addOutput(name uint32, version uint32) {
 // addXdgOutput asks for the logical size of the output, which gives the
 // fractional scale of the output before any window exists.
 func (m *Monitor) addXdgOutput() {
-	wl := &_glfw.platformWindow
-	if wl.xdgOutputManager == 0 || m.platform.xdgOutput != 0 {
+	wl := &_glfw.platformWindow.wl
+	if wl.xdgOutputManager == 0 || m.platform.wl.xdgOutput != 0 {
 		return
 	}
-	m.platform.xdgOutput = wlConstructor(wl.xdgOutputManager, zxdgOutputManagerGetXdgOutput,
-		zxdgOutputInterface.addr(), wlNewID, wlObject(m.platform.output))
-	wlAddListener(m.platform.xdgOutput, xdgOutputListener)
+	m.platform.wl.xdgOutput = wlConstructor(wl.xdgOutputManager, zxdgOutputManagerGetXdgOutput,
+		zxdgOutputInterface.addr(), wlNewID, wlObject(m.platform.wl.output))
+	wlAddListener(m.platform.wl.xdgOutput, xdgOutputListener)
 }
 
 // removeOutput handles the removal of a global, which is an output when the
 // name matches one.
 func removeOutput(name uint32) {
-	wl := &_glfw.platformWindow
+	wl := &_glfw.platformWindow.wl
 	for i, monitor := range wl.outputs {
-		if monitor.platform.name != name {
+		if monitor.platform.wl.name != name {
 			continue
 		}
 		wl.outputs = slices.Delete(wl.outputs, i, i+1)
-		if monitor.platform.registered {
-			monitor.platform.registered = false
+		if monitor.platform.wl.registered {
+			monitor.platform.wl.registered = false
 			_ = inputMonitor(monitor, Disconnected, 0)
 		}
 		monitor.destroyOutput()
@@ -78,23 +78,23 @@ func removeOutput(name uint32) {
 
 // destroyOutput destroys the protocol objects of the monitor.
 func (m *Monitor) destroyOutput() {
-	if m.platform.xdgOutput != 0 {
-		wlDestroyRequest(m.platform.xdgOutput, zxdgOutputDestroy)
-		m.platform.xdgOutput = 0
+	if m.platform.wl.xdgOutput != 0 {
+		wlDestroyRequest(m.platform.wl.xdgOutput, zxdgOutputDestroy)
+		m.platform.wl.xdgOutput = 0
 	}
-	if m.platform.output != 0 {
-		if wlProxyGetVersion(m.platform.output) >= 3 {
-			wlDestroyRequest(m.platform.output, wlOutputRelease)
+	if m.platform.wl.output != 0 {
+		if wlProxyGetVersion(m.platform.wl.output) >= 3 {
+			wlDestroyRequest(m.platform.wl.output, wlOutputRelease)
 		} else {
-			wlProxyDestroy(m.platform.output)
+			wlProxyDestroy(m.platform.wl.output)
 		}
-		m.platform.output = 0
+		m.platform.wl.output = 0
 	}
 }
 
 func monitorFromOutput(output uintptr) *Monitor {
-	for _, monitor := range _glfw.platformWindow.outputs {
-		if monitor.platform.output == output {
+	for _, monitor := range _glfw.platformWindow.wl.outputs {
+		if monitor.platform.wl.output == output {
 			return monitor
 		}
 	}
@@ -102,8 +102,8 @@ func monitorFromOutput(output uintptr) *Monitor {
 }
 
 func monitorFromXdgOutput(xdgOutput uintptr) *Monitor {
-	for _, monitor := range _glfw.platformWindow.outputs {
-		if monitor.platform.xdgOutput == xdgOutput {
+	for _, monitor := range _glfw.platformWindow.wl.outputs {
+		if monitor.platform.wl.xdgOutput == xdgOutput {
 			return monitor
 		}
 	}
@@ -124,13 +124,13 @@ func outputHandleGeometry(data, output uintptr, x, y, physicalWidth, physicalHei
 	if monitor == nil {
 		return
 	}
-	monitor.platform.x = int(x)
-	monitor.platform.y = int(y)
-	monitor.platform.widthMM = int(physicalWidth)
-	monitor.platform.heightMM = int(physicalHeight)
-	monitor.platform.make_ = goString(make_)
-	monitor.platform.model = goString(model)
-	monitor.platform.transform = int(transform)
+	monitor.platform.wl.x = int(x)
+	monitor.platform.wl.y = int(y)
+	monitor.platform.wl.widthMM = int(physicalWidth)
+	monitor.platform.wl.heightMM = int(physicalHeight)
+	monitor.platform.wl.make_ = goString(make_)
+	monitor.platform.wl.model = goString(model)
+	monitor.platform.wl.transform = int(transform)
 }
 
 func outputHandleMode(data, output uintptr, flags uint32, width, height, refresh int32) {
@@ -140,7 +140,7 @@ func outputHandleMode(data, output uintptr, flags uint32, width, height, refresh
 	if monitor == nil || flags&modeCurrent == 0 {
 		return
 	}
-	monitor.platform.mode = VidMode{
+	monitor.platform.wl.mode = VidMode{
 		Width:       int(width),
 		Height:      int(height),
 		RedBits:     8,
@@ -158,16 +158,16 @@ func outputHandleDone(data, output uintptr) {
 		return
 	}
 
-	if monitor.platform.connector != "" {
-		monitor.name = monitor.platform.connector
+	if monitor.platform.wl.connector != "" {
+		monitor.name = monitor.platform.wl.connector
 	} else {
-		monitor.name = monitor.platform.make_ + " " + monitor.platform.model
+		monitor.name = monitor.platform.wl.make_ + " " + monitor.platform.wl.model
 	}
 
-	if monitor.platform.registered || monitor.platform.mode.Width == 0 {
+	if monitor.platform.wl.registered || monitor.platform.wl.mode.Width == 0 {
 		return
 	}
-	monitor.platform.registered = true
+	monitor.platform.wl.registered = true
 	_ = inputMonitor(monitor, Connected, _GLFW_INSERT_LAST)
 }
 
@@ -176,7 +176,7 @@ func outputHandleScale(data, output uintptr, factor int32) {
 	if monitor == nil {
 		return
 	}
-	monitor.platform.scale = int(factor)
+	monitor.platform.wl.scale = int(factor)
 }
 
 func outputHandleName(data, output uintptr, name uintptr) {
@@ -184,7 +184,7 @@ func outputHandleName(data, output uintptr, name uintptr) {
 	if monitor == nil {
 		return
 	}
-	monitor.platform.connector = goString(name)
+	monitor.platform.wl.connector = goString(name)
 }
 
 func outputHandleDescription(data, output uintptr, description uintptr) {
@@ -203,9 +203,9 @@ func xdgOutputHandleLogicalPosition(data, xdgOutput uintptr, x, y int32) {
 	if monitor == nil {
 		return
 	}
-	monitor.platform.hasLogicalPos = true
-	monitor.platform.logicalX = int(x)
-	monitor.platform.logicalY = int(y)
+	monitor.platform.wl.hasLogicalPos = true
+	monitor.platform.wl.logicalX = int(x)
+	monitor.platform.wl.logicalY = int(y)
 }
 
 func xdgOutputHandleLogicalSize(data, xdgOutput uintptr, width, height int32) {
@@ -213,8 +213,8 @@ func xdgOutputHandleLogicalSize(data, xdgOutput uintptr, width, height int32) {
 	if monitor == nil {
 		return
 	}
-	monitor.platform.logicalWidth = int(width)
-	monitor.platform.logicalHeight = int(height)
+	monitor.platform.wl.logicalWidth = int(width)
+	monitor.platform.wl.logicalHeight = int(height)
 }
 
 func xdgOutputHandleDone(data, xdgOutput uintptr) {
@@ -233,40 +233,40 @@ func xdgOutputHandleDescription(data, xdgOutput uintptr, description uintptr) {
 // gives the real scale. A rotated output has its logical size rotated, so
 // the longer sides are compared.
 func (m *Monitor) scale120() uint32 {
-	mode := max(m.platform.mode.Width, m.platform.mode.Height)
-	logical := max(m.platform.logicalWidth, m.platform.logicalHeight)
+	mode := max(m.platform.wl.mode.Width, m.platform.wl.mode.Height)
+	logical := max(m.platform.wl.logicalWidth, m.platform.wl.logicalHeight)
 	// A window can only have a fractional scale when there is a viewport.
-	if mode > 0 && logical > 0 && _glfw.platformWindow.viewporter != 0 {
+	if mode > 0 && logical > 0 && _glfw.platformWindow.wl.viewporter != 0 {
 		return uint32(math.Round(float64(mode) * wlScaleDenominator / float64(logical)))
 	}
-	return uint32(max(m.platform.scale, 1)) * wlScaleDenominator
+	return uint32(max(m.platform.wl.scale, 1)) * wlScaleDenominator
 }
 
-func (m *Monitor) platformGetMonitorPos() (xpos, ypos int, ok bool) {
-	if m.platform.hasLogicalPos {
-		return m.platform.logicalX, m.platform.logicalY, true
+func (m *Monitor) platformGetMonitorPosWayland() (xpos, ypos int, ok bool) {
+	if m.platform.wl.hasLogicalPos {
+		return m.platform.wl.logicalX, m.platform.wl.logicalY, true
 	}
-	return m.platform.x, m.platform.y, true
+	return m.platform.wl.x, m.platform.wl.y, true
 }
 
-func (m *Monitor) platformGetMonitorContentScale() (xscale, yscale float32, err error) {
+func (m *Monitor) platformGetMonitorContentScaleWayland() (xscale, yscale float32, err error) {
 	scale := float32(m.scale120()) / wlScaleDenominator
 	return scale, scale, nil
 }
 
-func (m *Monitor) platformGetMonitorWorkarea() (xpos, ypos, width, height int) {
+func (m *Monitor) platformGetMonitorWorkareaWayland() (xpos, ypos, width, height int) {
 	// Wayland does not tell a client which part of an output is free of
 	// panels, so the work area is the whole monitor.
-	xpos, ypos, _ = m.platformGetMonitorPos()
-	return xpos, ypos, m.platform.mode.Width, m.platform.mode.Height
+	xpos, ypos, _ = m.platformGetMonitorPosWayland()
+	return xpos, ypos, m.platform.wl.mode.Width, m.platform.wl.mode.Height
 }
 
-func (m *Monitor) platformAppendVideoModes(monitors []*VidMode) ([]*VidMode, error) {
-	mode := m.platform.mode
+func (m *Monitor) platformAppendVideoModesWayland(monitors []*VidMode) ([]*VidMode, error) {
+	mode := m.platform.wl.mode
 	return append(monitors, &mode), nil
 }
 
-func (m *Monitor) platformGetVideoMode() *VidMode {
-	mode := m.platform.mode
+func (m *Monitor) platformGetVideoModeWayland() *VidMode {
+	mode := m.platform.wl.mode
 	return &mode
 }

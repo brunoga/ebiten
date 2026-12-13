@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//go:build (freebsd || linux || netbsd) && ebitenginewayland
+//go:build freebsd || linux || netbsd
 
 package glfw
 
@@ -71,10 +71,10 @@ type xkbRuleNames struct {
 // library or the layout is not installed. The caller must call
 // StopTestKeyboard afterwards.
 func StartTestKeyboard(layout, variant string) bool {
-	_glfw.platformWindow = platformLibraryWindowState{}
-	createKeyTables()
+	_glfw.platformWindow.wl = wlLibraryState{}
+	createKeyTablesWayland()
 	initXkb()
-	xkb := &_glfw.platformWindow.xkb
+	xkb := &_glfw.platformWindow.wl.xkb
 	if xkb.handle == 0 {
 		return false
 	}
@@ -118,33 +118,33 @@ func StartTestKeyboard(layout, variant string) bool {
 // StopTestKeyboard frees what StartTestKeyboard has created.
 func StopTestKeyboard() {
 	terminateXkb()
-	_glfw.platformWindow = platformLibraryWindowState{}
+	_glfw.platformWindow.wl = wlLibraryState{}
 }
 
 // StartTestKeyboardWithoutXkb prepares the platform as it is when
 // libxkbcommon is missing.
 func StartTestKeyboardWithoutXkb() {
-	_glfw.platformWindow = platformLibraryWindowState{}
-	createKeyTables()
+	_glfw.platformWindow.wl = wlLibraryState{}
+	createKeyTablesWayland()
 }
 
 // HasCompose reports whether the locale has a compose table.
 func HasCompose() bool {
-	return _glfw.platformWindow.xkb.composeState != 0
+	return _glfw.platformWindow.wl.xkb.composeState != 0
 }
 
 // ModIndex returns the index of a modifier in the keymap.
 func ModIndex(name string) uint32 {
-	xkb := &_glfw.platformWindow.xkb
+	xkb := &_glfw.platformWindow.wl.xkb
 	return xkb.keymapModGetIndex(xkb.keymap, name)
 }
 
 func TextForKey(scancode int) (rune, bool) { return textForKey(scancode) }
 func KeyRepeats(scancode int) bool         { return keyRepeats(scancode) }
-func TranslateKey(scancode int) Key        { return translateKey(scancode) }
+func TranslateKey(scancode int) Key        { return translateKeyWayland(scancode) }
 
 func ScancodeName(scancode int) (string, error) {
-	return platformGetScancodeName(scancode)
+	return platformGetScancodeNameWayland(scancode)
 }
 
-func KeyScancode(key Key) int { return platformGetKeyScancode(key) }
+func KeyScancode(key Key) int { return platformGetKeyScancodeWayland(key) }

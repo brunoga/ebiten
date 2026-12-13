@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//go:build (freebsd || linux || netbsd) && ebitenginewayland
+//go:build freebsd || linux || netbsd
 
 package glfw
 
@@ -28,11 +28,11 @@ const (
 	linuxBtnLeft = 0x110
 )
 
-// createKeyTables fills the tables that translate between Linux key codes
+// createKeyTablesWayland fills the tables that translate between Linux key codes
 // and GLFW keys. A wl_keyboard key event carries a Linux key code, which
 // names a physical key, so the tables do not depend on the layout.
-func createKeyTables() {
-	wl := &_glfw.platformWindow
+func createKeyTablesWayland() {
+	wl := &_glfw.platformWindow.wl
 
 	for i := range wl.keycodes {
 		wl.keycodes[i] = KeyUnknown
@@ -179,13 +179,13 @@ func wlBind(name uint32, iface uintptr, version uint32) uintptr {
 	// the array must still hold them.
 	ifaceName := wlInterfaceName(iface)
 	args := []wlArgument{wlUint(name), wlArgument(ifaceName), wlUint(version), wlNewID}
-	return wlMarshal(_glfw.platformWindow.registry, wlRegistryBind, iface, version, 0, args)
+	return wlMarshal(_glfw.platformWindow.wl.registry, wlRegistryBind, iface, version, 0, args)
 }
 
 var registryListener = newWLListener(registryHandleGlobal, registryHandleGlobalRemove)
 
 func registryHandleGlobal(data, registry uintptr, name uint32, iface uintptr, version uint32) {
-	wl := &_glfw.platformWindow
+	wl := &_glfw.platformWindow.wl
 
 	switch goString(iface) {
 	case "wl_compositor":
@@ -234,7 +234,7 @@ func seatHandleCapabilities(data, seat uintptr, capabilities uint32) {
 		capabilityKeyboard = 2
 	)
 
-	wl := &_glfw.platformWindow
+	wl := &_glfw.platformWindow.wl
 
 	if capabilities&capabilityPointer != 0 && wl.pointer == 0 {
 		wl.pointer = wlConstructor(seat, wlSeatGetPointer, wlPointerInterface, wlNewID)
@@ -249,7 +249,7 @@ func seatHandleCapabilities(data, seat uintptr, capabilities uint32) {
 		wl.pointer = 0
 		if window := wl.pointerFocus; window != nil {
 			wl.pointerFocus = nil
-			window.platform.hovered = false
+			window.platform.wl.hovered = false
 			window.inputCursorEnter(false)
 		}
 	}
@@ -294,7 +294,7 @@ func releaseSeatDevice(proxy uintptr, releaseOpcode uint32) {
 // createCursorShapeDevice creates the object that sets the cursor of the
 // pointer by name, once both the pointer and the manager exist.
 func createCursorShapeDevice() {
-	wl := &_glfw.platformWindow
+	wl := &_glfw.platformWindow.wl
 	if wl.cursorShapeManager == 0 || wl.pointer == 0 || wl.cursorShapeDevice != 0 {
 		return
 	}
@@ -314,7 +314,7 @@ var keyboardListener = newWLListener(
 func keyboardHandleKeymap(data, keyboard uintptr, format uint32, fd int32, size uint32) {
 	const formatXkbV1 = 1
 
-	wl := &_glfw.platformWindow
+	wl := &_glfw.platformWindow.wl
 
 	// The file descriptor belongs to the client, so it must be closed in
 	// every case.
@@ -331,7 +331,7 @@ func keyboardHandleKeymap(data, keyboard uintptr, format uint32, fd int32, size 
 }
 
 func keyboardHandleEnter(data, keyboard uintptr, serial uint32, surface uintptr, keys uintptr) {
-	wl := &_glfw.platformWindow
+	wl := &_glfw.platformWindow.wl
 	window := wl.windowsBySurface[surface]
 	if window == nil {
 		return
@@ -341,7 +341,7 @@ func keyboardHandleEnter(data, keyboard uintptr, serial uint32, surface uintptr,
 }
 
 func keyboardHandleLeave(data, keyboard uintptr, serial uint32, surface uintptr) {
-	wl := &_glfw.platformWindow
+	wl := &_glfw.platformWindow.wl
 	wl.repeat.stop()
 	window := wl.keyboardFocus
 	if window == nil {
@@ -357,14 +357,14 @@ func keyboardHandleKey(data, keyboard uintptr, serial uint32, timestamp uint32, 
 		statePressed  = 1
 	)
 
-	wl := &_glfw.platformWindow
+	wl := &_glfw.platformWindow.wl
 	window := wl.keyboardFocus
 	if window == nil {
 		return
 	}
 
 	scancode := int(code)
-	key := translateKey(scancode)
+	key := translateKeyWayland(scancode)
 
 	switch state {
 	case statePressed:
@@ -374,7 +374,7 @@ func keyboardHandleKey(data, keyboard uintptr, serial uint32, timestamp uint32, 
 			wl.repeat.start(scancode, time.Now())
 		}
 		window.inputKey(key, scancode, Press, wl.modifiers)
-		window.inputText(scancode)
+		window.inputTextWayland(scancode)
 	case stateReleased:
 		wl.repeat.release(scancode)
 		window.inputKey(key, scancode, Release, wl.modifiers)
@@ -382,11 +382,11 @@ func keyboardHandleKey(data, keyboard uintptr, serial uint32, timestamp uint32, 
 }
 
 func keyboardHandleModifiers(data, keyboard uintptr, serial uint32, depressed uint32, latched uint32, locked uint32, group uint32) {
-	_glfw.platformWindow.modifiers = updateModifiers(depressed, latched, locked, group)
+	_glfw.platformWindow.wl.modifiers = updateModifiers(depressed, latched, locked, group)
 }
 
 func keyboardHandleRepeatInfo(data, keyboard uintptr, rate int32, delay int32) {
-	_glfw.platformWindow.repeat.setInfo(rate, delay)
+	_glfw.platformWindow.wl.repeat.setInfo(rate, delay)
 }
 
 var pointerListener = newWLListener(
@@ -402,7 +402,7 @@ var pointerListener = newWLListener(
 )
 
 func pointerHandleEnter(data, pointer uintptr, serial uint32, surface uintptr, sx, sy int32) {
-	wl := &_glfw.platformWindow
+	wl := &_glfw.platformWindow.wl
 	window := wl.windowsBySurface[surface]
 	if window == nil {
 		return
@@ -410,7 +410,7 @@ func pointerHandleEnter(data, pointer uintptr, serial uint32, surface uintptr, s
 
 	wl.pointerEnterSerial = serial
 	wl.pointerFocus = window
-	window.platform.hovered = true
+	window.platform.wl.hovered = true
 
 	// The compositor leaves the cursor undefined when the pointer enters a
 	// surface, so the client must set it each time.
@@ -421,18 +421,18 @@ func pointerHandleEnter(data, pointer uintptr, serial uint32, surface uintptr, s
 }
 
 func pointerHandleLeave(data, pointer uintptr, serial uint32, surface uintptr) {
-	wl := &_glfw.platformWindow
+	wl := &_glfw.platformWindow.wl
 	window := wl.pointerFocus
 	if window == nil {
 		return
 	}
 	wl.pointerFocus = nil
-	window.platform.hovered = false
+	window.platform.wl.hovered = false
 	window.inputCursorEnter(false)
 }
 
 func pointerHandleMotion(data, pointer uintptr, time uint32, sx, sy int32) {
-	window := _glfw.platformWindow.pointerFocus
+	window := _glfw.platformWindow.wl.pointerFocus
 	if window == nil {
 		return
 	}
@@ -442,7 +442,7 @@ func pointerHandleMotion(data, pointer uintptr, time uint32, sx, sy int32) {
 func pointerHandleButton(data, pointer uintptr, serial uint32, time uint32, button uint32, state uint32) {
 	const statePressed = 1
 
-	wl := &_glfw.platformWindow
+	wl := &_glfw.platformWindow.wl
 	window := wl.pointerFocus
 	if window == nil {
 		return
@@ -466,7 +466,7 @@ func pointerHandleAxis(data, pointer uintptr, time uint32, axis uint32, value in
 		axisHorizontalScroll = 1
 	)
 
-	window := _glfw.platformWindow.pointerFocus
+	window := _glfw.platformWindow.wl.pointerFocus
 	if window == nil {
 		return
 	}
@@ -494,8 +494,8 @@ func pointerHandleAxisStop(data, pointer uintptr, time uint32, axis uint32) {
 func pointerHandleAxisDiscrete(data, pointer uintptr, axis uint32, discrete int32) {
 }
 
-func platformInit() error {
-	wl := &_glfw.platformWindow
+func platformInitWayland() error {
+	wl := &_glfw.platformWindow.wl
 
 	if err := loadWaylandLibraries(); err != nil {
 		return err
@@ -508,7 +508,7 @@ func platformInit() error {
 	}
 
 	wl.windowsBySurface = map[uintptr]*Window{}
-	createKeyTables()
+	createKeyTablesWayland()
 	initXkb()
 
 	if err := unix.Pipe2(wl.emptyEventPipe[:], unix.O_NONBLOCK|unix.O_CLOEXEC); err != nil {
@@ -543,8 +543,8 @@ func platformInit() error {
 	return nil
 }
 
-func platformTerminate() error {
-	wl := &_glfw.platformWindow
+func platformTerminateWayland() error {
+	wl := &_glfw.platformWindow.wl
 
 	terminateEGL()
 
