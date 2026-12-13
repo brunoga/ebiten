@@ -99,7 +99,6 @@ var (
 	wlDisplayPrepareRead     func(display uintptr) int32
 	wlDisplayReadEvents      func(display uintptr) int32
 	wlDisplayCancelRead      func(display uintptr)
-	wlDisplayGetError        func(display uintptr) int32
 
 	wlDisplayCreateQueue          func(display uintptr) uintptr
 	wlDisplayPrepareReadQueue     func(display uintptr, queue uintptr) int32
@@ -203,7 +202,6 @@ func loadWaylandLibraries() error {
 	register(&wlDisplayPrepareRead, wl.clientHandle, "wl_display_prepare_read")
 	register(&wlDisplayReadEvents, wl.clientHandle, "wl_display_read_events")
 	register(&wlDisplayCancelRead, wl.clientHandle, "wl_display_cancel_read")
-	register(&wlDisplayGetError, wl.clientHandle, "wl_display_get_error")
 	register(&wlDisplayCreateQueue, wl.clientHandle, "wl_display_create_queue")
 	register(&wlDisplayPrepareReadQueue, wl.clientHandle, "wl_display_prepare_read_queue")
 	register(&wlDisplayDispatchQueuePending, wl.clientHandle, "wl_display_dispatch_queue_pending")

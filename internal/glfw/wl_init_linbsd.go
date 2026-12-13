@@ -1,16 +1,6 @@
-// Copyright 2026 The Ebitengine Authors
-//
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-//
-//     http://www.apache.org/licenses/LICENSE-2.0
-//
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2014 Jonas Ådahl <jadahl@gmail.com>
+// SPDX-FileCopyrightText: 2026 The Ebitengine Authors
 
 //go:build freebsd || linux || netbsd
 
@@ -195,6 +185,7 @@ func registryHandleGlobal(data, registry uintptr, name uint32, iface uintptr, ve
 			wl.seat = wlBind(name, wlSeatInterface, min(version, wlSeatMaxVersion))
 			wlAddListener(wl.seat, seatListener)
 			createDataDevice()
+			createTextInput()
 		}
 	case "wl_output":
 		addOutput(name, version)
@@ -214,6 +205,13 @@ func registryHandleGlobal(data, registry uintptr, name uint32, iface uintptr, ve
 	case "wl_data_device_manager":
 		wl.clipboard.manager = wlBind(name, wlDataDeviceManagerInterface, min(version, wlDataDeviceManagerMaxVersion))
 		createDataDevice()
+	case "zwp_pointer_constraints_v1":
+		wl.pointerConstraints = wlBind(name, zwpPointerConstraintsInterface.addr(), min(version, zwpPointerConstraintsMaxVersion))
+	case "zwp_relative_pointer_manager_v1":
+		wl.relativePointerManager = wlBind(name, zwpRelativePointerManagerInterface.addr(), min(version, zwpRelativePointerMaxVersion))
+	case "zwp_text_input_manager_v3":
+		wl.textInput.manager = wlBind(name, zwpTextInputManagerInterface.addr(), min(version, zwpTextInputManagerMaxVersion))
+		createTextInput()
 	case "wl_subcompositor":
 		wl.subcompositor = wlBind(name, wlSubcompositorInterface, min(version, wlSubcompositorMaxVersion))
 	case "wl_shm":
@@ -258,6 +256,7 @@ func seatHandleCapabilities(data, seat uintptr, capabilities uint32) {
 			wlDestroyRequest(wl.cursorShapeDevice, wpCursorShapeDeviceDestroy)
 			wl.cursorShapeDevice = 0
 		}
+		unlockPointer()
 		releaseSeatDevice(wl.pointer, wlPointerRelease)
 		wl.pointer = 0
 		if window := wl.pointerFocus; window != nil {
@@ -467,6 +466,11 @@ func pointerHandleMotion(data, pointer uintptr, time uint32, sx, sy int32) {
 		decorationPointerMotion(sx, sy)
 		return
 	}
+	if window.cursorMode == CursorDisabled {
+		// The position of a disabled cursor only follows the relative
+		// motion.
+		return
+	}
 	window.inputPointerPos(sx, sy)
 }
 
@@ -614,6 +618,8 @@ func platformTerminateWayland() error {
 			wlProxyDestroy(wl.seat)
 		}
 	}
+	terminateTextInput()
+	terminateCursors()
 	terminateLibdecor()
 	terminateClipboard()
 	if wl.decorationManager != 0 {

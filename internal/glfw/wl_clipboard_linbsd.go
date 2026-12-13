@@ -26,14 +26,19 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// This file gives the Wayland platform the clipboard of the compositor,
-// through wl_data_device.
+// This file gives the Wayland platform the clipboard of the compositor, and
+// the drop of files that are dragged onto a window, through wl_data_device.
 //
 // A program that sets the clipboard does not hand the text to the
 // compositor. It offers the text as a wl_data_source, and writes the text to
 // a pipe each time another program asks for it. A program that reads the
 // clipboard gets a wl_data_offer for the current selection while it has the
 // keyboard focus, and asks the owner to write the text to a pipe.
+//
+// A drag works in the same way. The window under the pointer gets a
+// wl_data_offer when the drag enters it, says whether it takes the data, and
+// reads the data after the drop. The platform takes lists of files, as the
+// X11 platform does.
 
 // The MIME types that the platform offers and accepts for text, in the
 // order of preference.
@@ -45,8 +50,14 @@ var wlTextMimeTypes = []string{
 	"TEXT",
 }
 
+// wlURIListMimeType is the MIME type of a list of files.
+const wlURIListMimeType = "text/uri-list"
+
+// wlDndActionCopy is the copy action of a drag.
+const wlDndActionCopy = 1
+
 // wlClipboardReadTimeout is the longest wait for the owner of the clipboard
-// to write its text.
+// or the source of a drag to write its data.
 const wlClipboardReadTimeout = time.Second
 
 // wlClipboard is the state of the clipboard.
@@ -63,8 +74,9 @@ type wlClipboard struct {
 	offers map[uintptr][]string
 	// The offer of the current selection, or 0.
 	selection uintptr // wl_data_offer
-	// The offer of a drag that is over a window, or 0.
-	drag uintptr // wl_data_offer
+	// The offer of a drag that is over a window, or 0, and the window.
+	drag       uintptr // wl_data_offer
+	dragWindow *Window
 }
 
 // createDataDevice creates the data device of the seat, once both the seat
@@ -138,23 +150,70 @@ func dataDeviceHandleDataOffer(data, device uintptr, offer uintptr) {
 }
 
 func dataDeviceHandleEnter(data, device uintptr, serial uint32, surface uintptr, x, y int32, offer uintptr) {
-	// The platform does not take drops yet. It keeps the offer only to
-	// destroy it when the drag leaves.
-	c := &_glfw.platformWindow.wl.clipboard
+	wl := &_glfw.platformWindow.wl
+	c := &wl.clipboard
 	c.destroyOffer(c.drag)
 	c.drag = offer
+	c.dragWindow = wl.windowsBySurface[surface]
+	if offer == 0 {
+		return
+	}
+
+	// The window takes a list of files and nothing else. A drag over a
+	// decoration is not a drag over the window.
+	if c.dragWindow == nil || !dragOfferAccepted(c.offers[offer]) {
+		wlRequest(offer, wlDataOfferAccept, wlUint(serial), wlArgument(0))
+		return
+	}
+	s := newWLCString(wlURIListMimeType)
+	wlRequest(offer, wlDataOfferAccept, wlUint(serial), s.arg())
+	s.free()
+	if wlProxyGetVersion(offer) >= 3 {
+		wlRequest(offer, wlDataOfferSetActions, wlUint(wlDndActionCopy), wlUint(wlDndActionCopy))
+	}
+}
+
+// dragOfferAccepted reports whether the window takes a drag with the given
+// MIME types.
+func dragOfferAccepted(mimeTypes []string) bool {
+	return slices.Contains(mimeTypes, wlURIListMimeType)
 }
 
 func dataDeviceHandleLeave(data, device uintptr) {
 	c := &_glfw.platformWindow.wl.clipboard
 	c.destroyOffer(c.drag)
 	c.drag = 0
+	c.dragWindow = nil
 }
 
 func dataDeviceHandleMotion(data, device uintptr, time uint32, x, y int32) {
 }
 
 func dataDeviceHandleDrop(data, device uintptr) {
+	c := &_glfw.platformWindow.wl.clipboard
+	offer, window := c.drag, c.dragWindow
+	c.drag = 0
+	c.dragWindow = nil
+	if offer == 0 {
+		return
+	}
+	defer c.destroyOffer(offer)
+	if window == nil || !dragOfferAccepted(c.offers[offer]) {
+		return
+	}
+
+	text, err := readDataOffer(offer, wlURIListMimeType)
+	if wlProxyGetVersion(offer) >= 3 {
+		// This tells the source that the drop is complete.
+		wlRequest(offer, wlDataOfferFinish)
+	}
+	if err != nil {
+		_glfw.errors = append(_glfw.errors, err)
+		return
+	}
+	if paths := parseUriList(text); len(paths) > 0 {
+		window.inputDrop(paths)
+	}
 }
 
 func dataDeviceHandleSelection(data, device uintptr, offer uintptr) {
@@ -297,16 +356,24 @@ func platformGetClipboardStringWayland() (string, error) {
 		return "", fmt.Errorf("glfw: wayland: the clipboard holds no text: %w", FormatUnavailable)
 	}
 
+	return readDataOffer(c.selection, mimeType)
+}
+
+// readDataOffer asks the owner of an offer for its data in a MIME type and
+// reads the data. It does not wait for the owner without an end.
+func readDataOffer(offer uintptr, mimeType string) (string, error) {
+	wl := &_glfw.platformWindow.wl
+
 	var fds [2]int
 	if err := unix.Pipe2(fds[:], unix.O_CLOEXEC|unix.O_NONBLOCK); err != nil {
-		return "", fmt.Errorf("glfw: wayland: failed to create the clipboard pipe: %v: %w", err, PlatformError)
+		return "", fmt.Errorf("glfw: wayland: failed to create the data pipe: %v: %w", err, PlatformError)
 	}
 	defer func() {
 		_ = unix.Close(fds[0])
 	}()
 
 	s := newWLCString(mimeType)
-	wlRequest(c.selection, wlDataOfferReceive, s.arg(), wlInt(int32(fds[1])))
+	wlRequest(offer, wlDataOfferReceive, s.arg(), wlInt(int32(fds[1])))
 	s.free()
 	// The owner writes to its copy of the descriptor. This program must
 	// close its own copy, or the end of the text would never arrive.
@@ -328,11 +395,11 @@ func platformGetClipboardStringWayland() (string, error) {
 		case errors.Is(err, unix.EINTR):
 			continue
 		case !errors.Is(err, unix.EAGAIN):
-			return "", fmt.Errorf("glfw: wayland: failed to read the clipboard: %v: %w", err, PlatformError)
+			return "", fmt.Errorf("glfw: wayland: failed to read the data: %v: %w", err, PlatformError)
 		}
 
 		if time.Now().After(deadline) {
-			return "", fmt.Errorf("glfw: wayland: the owner of the clipboard did not answer: %w", PlatformError)
+			return "", fmt.Errorf("glfw: wayland: the owner of the data did not answer: %w", PlatformError)
 		}
 		// The events of the display are handled while the text is on its
 		// way, so that the compositor does not think the program hangs.

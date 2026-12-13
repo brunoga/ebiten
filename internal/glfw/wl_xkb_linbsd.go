@@ -393,6 +393,9 @@ func (w *Window) inputTextWayland(scancode int) {
 	mods := _glfw.platformWindow.wl.modifiers
 	plain := mods&(ModControl|ModAlt) == 0
 	w.inputChar(codepoint, mods, plain)
+	// The text callback gets the text of the keys as well as the text of
+	// the input method, as on X11.
+	w.inputText(string(codepoint), plain)
 }
 
 // keyRepeats reports whether a key repeats while it is held. Without a

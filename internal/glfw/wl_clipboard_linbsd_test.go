@@ -18,6 +18,7 @@ package glfw_test
 
 import (
 	"fmt"
+	"image"
 	"os"
 	"runtime"
 	"strconv"
@@ -52,6 +53,8 @@ func TestChooseTextMimeType(t *testing.T) {
 // EBITENGINE_GLFW_TEST_CLIPBOARD is set. The value "get" only reads. The
 // value "set:TEXT" sets the clipboard to TEXT once the window has the focus.
 // EBITENGINE_GLFW_TEST_SECONDS is the time to run, which is 5 by default.
+// With EBITENGINE_GLFW_TEST_CURSOR=custom the window has a cursor from an
+// image, which is a red square with a blue pixel at its hot spot.
 func TestWaylandClipboardManually(t *testing.T) {
 	role := os.Getenv("EBITENGINE_GLFW_TEST_CLIPBOARD")
 	if role == "" {
@@ -90,6 +93,22 @@ func TestWaylandClipboardManually(t *testing.T) {
 	}()
 	if err := w.MakeContextCurrent(); err != nil {
 		t.Fatal(err)
+	}
+
+	if os.Getenv("EBITENGINE_GLFW_TEST_CURSOR") == "custom" {
+		const size = 32
+		img := image.NewNRGBA(image.Rect(0, 0, size, size))
+		for i := 0; i < len(img.Pix); i += 4 {
+			copy(img.Pix[i:], []byte{0xff, 0, 0, 0xff})
+		}
+		copy(img.Pix[img.PixOffset(size/2, size/2):], []byte{0, 0, 0xff, 0xff})
+		cursor, err := glfw.CreateCursor(img, size/2, size/2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := w.SetCursor(cursor); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	start := time.Now()

@@ -44,9 +44,22 @@ import (
 // own, which only the drawing thread reads, so that neither thread can take
 // an event of the other.
 
-// wlFrameTimeout is the longest wait for a frame callback. A hidden window
-// is drawn at 20 frames per second.
+// wlFrameTimeout is the shortest limit of the wait for a frame callback. A
+// hidden window on a monitor with 60 Hz or more is drawn at 20 frames per
+// second.
 const wlFrameTimeout = 50 * time.Millisecond
+
+// frameTimeout returns the limit of the wait for a frame callback on a
+// monitor with the given refresh rate in Hz, or with an unknown rate when
+// the rate is 0. A compositor may show a frame one or two refreshes late,
+// so the limit is three refreshes of the monitor, and never less than
+// wlFrameTimeout.
+func frameTimeout(refreshRate int) time.Duration {
+	if refreshRate <= 0 {
+		return wlFrameTimeout
+	}
+	return max(wlFrameTimeout, 3*time.Second/time.Duration(refreshRate))
+}
 
 // wlFramePacer is the state of the pacing of one window. Only the thread
 // that swaps the buffers uses it, apart from the swap interval.
@@ -54,6 +67,9 @@ type wlFramePacer struct {
 	// The swap interval that the program asked for. Zero means that the
 	// swap does not wait.
 	interval atomic.Int32
+	// The limit of the wait for a frame callback in nanoseconds, which
+	// follows the monitor of the window.
+	timeout atomic.Int64
 
 	display uintptr // wl_display
 	queue   uintptr // wl_event_queue
@@ -83,6 +99,13 @@ func (f *wlFramePacer) init(w *Window) {
 	}
 	wlProxySetQueue(f.surface, f.queue)
 	f.interval.Store(1)
+	f.timeout.Store(int64(wlFrameTimeout))
+}
+
+// setRefreshRate tells the pacer the refresh rate of the monitor that shows
+// the window. The main thread calls it.
+func (f *wlFramePacer) setRefreshRate(refreshRate int) {
+	f.timeout.Store(int64(frameTimeout(refreshRate)))
 }
 
 // destroy frees the objects of the pacer. The drawing thread must not swap
@@ -142,7 +165,7 @@ func (f *wlFramePacer) beforeSwap(w *Window) {
 	}
 
 	if f.callback != 0 {
-		f.wait(wlFrameTimeout)
+		f.wait(time.Duration(f.timeout.Load()))
 		// A callback that did not arrive in time belongs to a frame that
 		// the compositor does not show. It is dropped, so that a window
 		// that is shown again does not wait for it.
