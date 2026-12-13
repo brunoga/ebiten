@@ -142,6 +142,14 @@ func (d *DebugContext) Clear(arg0 uint32) {
 	}
 }
 
+func (d *DebugContext) ClearBufferfv(arg0 uint32, arg1 int32, arg2 []float32) {
+	d.Context.ClearBufferfv(arg0, arg1, arg2)
+	fmt.Fprintln(os.Stderr, "ClearBufferfv")
+	if e := d.Context.GetError(); e != NO_ERROR {
+		panic(fmt.Sprintf("gl: GetError() returned %d at ClearBufferfv", e))
+	}
+}
+
 func (d *DebugContext) ColorMask(arg0 bool, arg1 bool, arg2 bool, arg3 bool) {
 	d.Context.ColorMask(arg0, arg1, arg2, arg3)
 	fmt.Fprintln(os.Stderr, "ColorMask")
