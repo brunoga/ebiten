@@ -194,6 +194,7 @@ func registryHandleGlobal(data, registry uintptr, name uint32, iface uintptr, ve
 		if wl.seat == 0 {
 			wl.seat = wlBind(name, wlSeatInterface, min(version, wlSeatMaxVersion))
 			wlAddListener(wl.seat, seatListener)
+			createDataDevice()
 		}
 	case "wl_output":
 		addOutput(name, version)
@@ -210,6 +211,9 @@ func registryHandleGlobal(data, registry uintptr, name uint32, iface uintptr, ve
 		for _, monitor := range wl.outputs {
 			monitor.addXdgOutput()
 		}
+	case "wl_data_device_manager":
+		wl.clipboard.manager = wlBind(name, wlDataDeviceManagerInterface, min(version, wlDataDeviceManagerMaxVersion))
+		createDataDevice()
 	case "wl_subcompositor":
 		wl.subcompositor = wlBind(name, wlSubcompositorInterface, min(version, wlSubcompositorMaxVersion))
 	case "wl_shm":
@@ -240,6 +244,7 @@ func seatHandleCapabilities(data, seat uintptr, capabilities uint32) {
 	const (
 		capabilityPointer  = 1
 		capabilityKeyboard = 2
+		capabilityTouch    = 4
 	)
 
 	wl := &_glfw.platformWindow.wl
@@ -276,6 +281,15 @@ func seatHandleCapabilities(data, seat uintptr, capabilities uint32) {
 		wl.repeat.stop()
 		wl.keyboardFocus = nil
 		wl.modifiers = 0
+	}
+
+	if capabilities&capabilityTouch != 0 && wl.touch == 0 {
+		wl.touch = wlConstructor(seat, wlSeatGetTouch, wlTouchInterface, wlNewID)
+		wlAddListener(wl.touch, touchListener)
+	} else if capabilities&capabilityTouch == 0 && wl.touch != 0 {
+		releaseSeatDevice(wl.touch, wlTouchRelease)
+		wl.touch = 0
+		endTouchPointer()
 	}
 
 	// Without a keyboard the focus follows the activated state of the
@@ -340,6 +354,7 @@ func keyboardHandleKeymap(data, keyboard uintptr, format uint32, fd int32, size 
 
 func keyboardHandleEnter(data, keyboard uintptr, serial uint32, surface uintptr, keys uintptr) {
 	wl := &_glfw.platformWindow.wl
+	wl.inputSerial = serial
 	window := wl.windowsBySurface[surface]
 	if window == nil {
 		return
@@ -366,6 +381,7 @@ func keyboardHandleKey(data, keyboard uintptr, serial uint32, timestamp uint32, 
 	)
 
 	wl := &_glfw.platformWindow.wl
+	wl.inputSerial = serial
 	window := wl.keyboardFocus
 	if window == nil {
 		return
@@ -458,6 +474,7 @@ func pointerHandleButton(data, pointer uintptr, serial uint32, time uint32, butt
 	const statePressed = 1
 
 	wl := &_glfw.platformWindow.wl
+	wl.inputSerial = serial
 	window := wl.pointerFocus
 	if window == nil {
 		decorationPointerButton(serial, button, state == statePressed)
@@ -587,6 +604,9 @@ func platformTerminateWayland() error {
 	if wl.keyboard != 0 {
 		releaseSeatDevice(wl.keyboard, wlKeyboardRelease)
 	}
+	if wl.touch != 0 {
+		releaseSeatDevice(wl.touch, wlTouchRelease)
+	}
 	if wl.seat != 0 {
 		if wlProxyGetVersion(wl.seat) >= 5 {
 			wlDestroyRequest(wl.seat, wlSeatRelease)
@@ -595,6 +615,7 @@ func platformTerminateWayland() error {
 		}
 	}
 	terminateLibdecor()
+	terminateClipboard()
 	if wl.decorationManager != 0 {
 		wlDestroyRequest(wl.decorationManager, zxdgDecorationManagerDestroy)
 	}

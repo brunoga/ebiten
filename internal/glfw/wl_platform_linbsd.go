@@ -93,6 +93,11 @@ type wlWindowState struct {
 	// flag is set by a request to minimize and cleared when the window
 	// becomes active again.
 	iconified bool
+	// unfullscreenPending reports whether a request to leave fullscreen
+	// waits to be sent.
+	unfullscreenPending bool
+	// The size in pixels that the window has after it has left fullscreen.
+	unfullscreenWidth, unfullscreenHeight int
 	// wantMaximized holds a request to maximize that came before the
 	// window had its shell objects.
 	wantMaximized bool
@@ -100,6 +105,19 @@ type wlWindowState struct {
 	// suspended reports whether the compositor has said that nobody can
 	// see the window, which is the case for a minimized window.
 	suspended bool
+
+	// The outputs that show a part of the window, in the order in which
+	// the window entered them.
+	outputs []*Monitor
+	// The position of the window in the coordinates of the monitors. A
+	// Wayland client cannot know where its window is, and cannot move it.
+	// The platform keeps a position that is on the monitor that shows the
+	// window, because the layer above finds the monitor of a window from
+	// its position. See wl_monitor_linbsd.go.
+	posX, posY int
+
+	// The pacing of the buffer swaps. See wl_frame_linbsd.go.
+	frame wlFramePacer
 
 	// The decorations of the window. See wl_decoration_linbsd.go.
 	decoration wlWindowDecoration
@@ -159,6 +177,7 @@ type wlLibraryState struct {
 	seat                   uintptr // wl_seat
 	pointer                uintptr // wl_pointer
 	keyboard               uintptr // wl_keyboard
+	touch                  uintptr // wl_touch
 	wmBase                 uintptr // xdg_wm_base
 	viewporter             uintptr // wp_viewporter
 	fractionalScaleManager uintptr // wp_fractional_scale_manager_v1
@@ -169,6 +188,16 @@ type wlLibraryState struct {
 	shm                    uintptr // wl_shm
 	singlePixelManager     uintptr // wp_single_pixel_buffer_manager_v1
 	decorationManager      uintptr // zxdg_decoration_manager_v1
+
+	// The touch point that acts as the pointer. See wl_touch_linbsd.go.
+	touchPointer touchPointer
+	touchWindow  *Window
+
+	// The clipboard. See wl_clipboard_linbsd.go.
+	clipboard wlClipboard
+	// The serial of the last input event, which a change of the clipboard
+	// must name.
+	inputSerial uint32
 
 	// The library that draws decorations on compositors that draw none.
 	libdecor libdecorState

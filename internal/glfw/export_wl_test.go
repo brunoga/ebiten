@@ -162,3 +162,63 @@ const (
 func DecorationAction(edge int, x, y float64, contentWidth int, resizable bool) (resizeEdge uint32, shape uint32) {
 	return decorationAction(wlDecorationEdge(edge), x, y, contentWidth, resizable)
 }
+
+// ScaledPosition calls scaledPosition.
+func ScaledPosition(x, y int, scale uint32) (int, int) {
+	return scaledPosition(x, y, scale)
+}
+
+// MonitorInfo describes a monitor of the Wayland platform for the tests.
+type MonitorInfo struct {
+	Name              string
+	X, Y              int
+	Width, Height     int
+	RefreshRate       int
+	Scale             float32
+	WidthMM, HeightMM int
+}
+
+// WaylandMonitors connects to the compositor without opening a window and
+// returns its monitors. It returns an error when there is no compositor.
+func WaylandMonitors() ([]MonitorInfo, error) {
+	if err := Init(); err != nil {
+		return nil, err
+	}
+	defer func() {
+		_ = Terminate()
+	}()
+
+	var infos []MonitorInfo
+	for _, m := range _glfw.monitors {
+		x, y, _ := m.platformGetMonitorPos()
+		mode := m.platformGetVideoMode()
+		scale, _, _ := m.platformGetMonitorContentScale()
+		infos = append(infos, MonitorInfo{
+			Name:        m.name,
+			X:           x,
+			Y:           y,
+			Width:       mode.Width,
+			Height:      mode.Height,
+			RefreshRate: mode.RefreshRate,
+			Scale:       scale,
+			WidthMM:     m.platform.wl.widthMM,
+			HeightMM:    m.platform.wl.heightMM,
+		})
+	}
+	return infos, nil
+}
+
+// ChooseTextMimeType calls chooseTextMimeType.
+func ChooseTextMimeType(offered []string) string {
+	return chooseTextMimeType(offered)
+}
+
+// TouchPointer gives the tests access to touchPointer.
+type TouchPointer struct {
+	t touchPointer
+}
+
+func (p *TouchPointer) Down(id int32) bool   { return p.t.down(id) }
+func (p *TouchPointer) Tracks(id int32) bool { return p.t.tracks(id) }
+func (p *TouchPointer) Up(id int32) bool     { return p.t.up(id) }
+func (p *TouchPointer) Cancel() bool         { return p.t.cancel() }

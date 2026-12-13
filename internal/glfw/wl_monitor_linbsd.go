@@ -67,6 +67,9 @@ func removeOutput(name uint32) {
 			continue
 		}
 		wl.outputs = slices.Delete(wl.outputs, i, i+1)
+		for _, window := range _glfw.windows {
+			window.leaveOutput(monitor)
+		}
 		if monitor.platform.wl.registered {
 			monitor.platform.wl.registered = false
 			_ = inputMonitor(monitor, Disconnected, 0)
@@ -243,10 +246,136 @@ func (m *Monitor) scale120() uint32 {
 }
 
 func (m *Monitor) platformGetMonitorPosWayland() (xpos, ypos int, ok bool) {
+	xpos, ypos = m.pixelPos()
+	return xpos, ypos, true
+}
+
+// pixelPos returns the position of the monitor in pixels.
+//
+// The compositor places its outputs in logical coordinates, and the shared
+// core sees the sizes of the monitors in pixels. The position is scaled by
+// the scale of the monitor, so that monitors that are side by side in
+// logical coordinates are also side by side in pixels when they have the
+// same scale. With different scales there is no arrangement in pixels that
+// is right for every monitor.
+func (m *Monitor) pixelPos() (x, y int) {
+	x, y = m.platform.wl.x, m.platform.wl.y
 	if m.platform.wl.hasLogicalPos {
-		return m.platform.wl.logicalX, m.platform.wl.logicalY, true
+		x, y = m.platform.wl.logicalX, m.platform.wl.logicalY
 	}
-	return m.platform.wl.x, m.platform.wl.y, true
+	return scaledPosition(x, y, m.scale120())
+}
+
+// scaledPosition converts a logical position to pixels.
+func scaledPosition(x, y int, scale uint32) (int, int) {
+	s := float64(scale) / wlScaleDenominator
+	return int(math.Round(float64(x) * s)), int(math.Round(float64(y) * s))
+}
+
+// containsPixel reports whether a position in pixels is on the monitor.
+func (m *Monitor) containsPixel(x, y int) bool {
+	mx, my := m.pixelPos()
+	mode := m.platform.wl.mode
+	return x >= mx && x < mx+mode.Width && y >= my && y < my+mode.Height
+}
+
+// placeOnMonitor gives the window a position on the monitor, which is the
+// position of a window in the middle of the monitor.
+func (w *Window) placeOnMonitor(m *Monitor) {
+	mx, my := m.pixelPos()
+	mode := m.platform.wl.mode
+	w.platform.wl.posX = mx + max(0, (mode.Width-w.platform.wl.fbWidth)/2)
+	w.platform.wl.posY = my + max(0, (mode.Height-w.platform.wl.fbHeight)/2)
+}
+
+// updatePosition keeps the position of the window on a monitor that shows
+// the window.
+func (w *Window) updatePosition() {
+	outputs := w.platform.wl.outputs
+	if len(outputs) == 0 {
+		return
+	}
+	for _, m := range outputs {
+		if m.containsPixel(w.platform.wl.posX, w.platform.wl.posY) {
+			return
+		}
+	}
+	// The newest output is where the window went.
+	w.placeOnMonitor(outputs[len(outputs)-1])
+}
+
+// enterOutput handles a window that an output starts to show.
+func (w *Window) enterOutput(m *Monitor) {
+	if !slices.Contains(w.platform.wl.outputs, m) {
+		w.platform.wl.outputs = append(w.platform.wl.outputs, m)
+	}
+	w.updatePosition()
+	w.updateScaleFromOutputs()
+}
+
+// leaveOutput handles a window that an output no longer shows.
+func (w *Window) leaveOutput(m *Monitor) {
+	i := slices.Index(w.platform.wl.outputs, m)
+	if i < 0 {
+		return
+	}
+	w.platform.wl.outputs = slices.Delete(w.platform.wl.outputs, i, i+1)
+	w.updatePosition()
+	w.updateScaleFromOutputs()
+}
+
+// updateScaleFromOutputs gives the window the largest scale of the outputs
+// that show it. This is only needed with a compositor that does not tell
+// the scale of a surface in another way.
+func (w *Window) updateScaleFromOutputs() {
+	if w.platform.wl.fractionalScale != 0 || wlProxyGetVersion(w.platform.wl.surface) >= 6 {
+		return
+	}
+	var scale int
+	for _, m := range w.platform.wl.outputs {
+		scale = max(scale, m.platform.wl.scale)
+	}
+	if scale > 0 {
+		w.setScale(uint32(scale) * wlScaleDenominator)
+	}
+}
+
+var surfaceListener = newWLListener(
+	surfaceHandleEnter,
+	surfaceHandleLeave,
+	surfaceHandlePreferredBufferScale,
+	surfaceHandlePreferredBufferTransform,
+)
+
+func surfaceHandleEnter(data, surface uintptr, output uintptr) {
+	w := _glfw.platformWindow.wl.windowsBySurface[surface]
+	m := monitorFromOutput(output)
+	if w == nil || m == nil {
+		return
+	}
+	w.enterOutput(m)
+}
+
+func surfaceHandleLeave(data, surface uintptr, output uintptr) {
+	w := _glfw.platformWindow.wl.windowsBySurface[surface]
+	m := monitorFromOutput(output)
+	if w == nil || m == nil {
+		return
+	}
+	w.leaveOutput(m)
+}
+
+func surfaceHandlePreferredBufferScale(data, surface uintptr, factor int32) {
+	w := _glfw.platformWindow.wl.windowsBySurface[surface]
+	// The fractional scale is more exact, and it arrives in an event of its
+	// own.
+	if w == nil || w.platform.wl.fractionalScale != 0 || factor <= 0 {
+		return
+	}
+	w.setScale(uint32(factor) * wlScaleDenominator)
+}
+
+func surfaceHandlePreferredBufferTransform(data, surface uintptr, transform uint32) {
 }
 
 func (m *Monitor) platformGetMonitorContentScaleWayland() (xscale, yscale float32, err error) {

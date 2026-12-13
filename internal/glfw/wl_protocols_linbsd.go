@@ -44,6 +44,7 @@ const (
 
 	wlSurfaceDestroy         = 0
 	wlSurfaceAttach          = 1
+	wlSurfaceFrame           = 3
 	wlSurfaceSetOpaqueRegion = 4
 	wlSurfaceCommit          = 6
 	wlSurfaceSetBufferScale  = 8
@@ -53,12 +54,15 @@ const (
 
 	wlSeatGetPointer  = 0
 	wlSeatGetKeyboard = 1
+	wlSeatGetTouch    = 2
 	wlSeatRelease     = 3
 
 	wlPointerSetCursor = 0
 	wlPointerRelease   = 1
 
 	wlKeyboardRelease = 0
+
+	wlTouchRelease = 0
 
 	wlOutputRelease = 0
 
@@ -74,6 +78,18 @@ const (
 	wlShmPoolDestroy      = 1
 
 	wlBufferDestroy = 0
+
+	wlDataDeviceManagerCreateDataSource = 0
+	wlDataDeviceManagerGetDataDevice    = 1
+
+	wlDataSourceOffer   = 0
+	wlDataSourceDestroy = 1
+
+	wlDataDeviceSetSelection = 1
+	wlDataDeviceRelease      = 2
+
+	wlDataOfferReceive = 1
+	wlDataOfferDestroy = 2
 )
 
 // Request opcodes of the protocol extensions.
@@ -168,7 +184,7 @@ const (
 // tables have one handler for each event up to these versions, so a version
 // must not be raised without adding the handlers for the new events.
 const (
-	wlCompositorMaxVersion          = 4
+	wlCompositorMaxVersion          = 6
 	wlSeatMaxVersion                = 5
 	wlOutputMaxVersion              = 4
 	xdgWmBaseMaxVersion             = 6
@@ -177,6 +193,7 @@ const (
 	wpFractionalScaleMaxVersion     = 1
 	wpCursorShapeManagerMaxVersion  = 1
 	wlSubcompositorMaxVersion       = 1
+	wlDataDeviceManagerMaxVersion   = 3
 	wlShmMaxVersion                 = 1
 	zxdgDecorationManagerMaxVersion = 1
 	wpSinglePixelBufferMaxVersion   = 1
