@@ -3,7 +3,7 @@
 // SPDX-FileCopyrightText: 2006-2019 Camilla Löwy <elmindreda@glfw.org>
 // SPDX-FileCopyrightText: 2026 The Ebitengine Authors
 
-//go:build freebsd || linux || netbsd
+//go:build (freebsd || linux || netbsd) && !ebitenginewayland
 
 package glfw
 

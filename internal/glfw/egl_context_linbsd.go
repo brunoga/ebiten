@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"unsafe"
 
 	"github.com/ebitengine/purego"
 )
@@ -110,19 +109,12 @@ func chooseEGLConfig(ctxconfig *ctxconfig, fbconfig_ *fbconfig) (uintptr, error)
 
 		// Only consider EGLConfigs with associated Visuals
 		visualID := getEGLConfigAttrib(n, _EGL_NATIVE_VISUAL_ID)
-		if visualID == 0 {
+		if visualID == 0 && eglConfigsNeedVisuals {
 			continue
 		}
 
 		if fbconfig_.transparent {
-			var vi _XVisualInfo
-			vi.Visualid = _VisualID(visualID)
-			var count int32
-			visPtr := xGetVisualInfo(_glfw.platformWindow.display, _VisualIDMask, &vi, &count)
-			if visPtr != 0 {
-				u.transparent = isVisualTransparentX11((*_XVisualInfo)(unsafe.Pointer(visPtr)).Visual)
-				xFree(visPtr)
-			}
+			u.transparent = isEGLConfigTransparent(n, visualID)
 		}
 
 		if getEGLConfigAttrib(n, _EGL_RENDERABLE_TYPE)&apiBit == 0 {
@@ -297,7 +289,7 @@ func initEGL() error {
 		return fmt.Errorf("glfw: egl: failed to load required entry points: %w", PlatformError)
 	}
 
-	egl.display = egl.GetDisplay(_glfw.platformWindow.display)
+	egl.display = getEGLNativeDisplay()
 	if egl.display == _EGL_NO_DISPLAY {
 		err := fmt.Errorf("glfw: egl: failed to get EGL display: %s: %w", getEGLErrorString(egl.GetError()), APIUnavailable)
 		terminateEGL()
@@ -454,10 +446,12 @@ func createContextEGL(window *Window, ctxconfig *ctxconfig, fbconfig *fbconfig) 
 		setAttrib(_EGL_RENDER_BUFFER, _EGL_SINGLE_BUFFER)
 	}
 
+	attribs = appendEGLPlatformSurfaceAttribs(attribs, fbconfig)
+
 	setAttrib(_EGL_NONE, _EGL_NONE)
 
 	window.context.platform.egl.surface =
-		egl.CreateWindowSurface(egl.display, config, window.platform.handle, &attribs[0])
+		egl.CreateWindowSurface(egl.display, config, window.eglNativeWindow(), &attribs[0])
 	if window.context.platform.egl.surface == _EGL_NO_SURFACE {
 		return fmt.Errorf("glfw: egl: failed to create window surface: %s: %w", getEGLErrorString(egl.GetError()), PlatformError)
 	}
@@ -503,32 +497,4 @@ func createContextEGL(window *Window, ctxconfig *ctxconfig, fbconfig *fbconfig) 
 	window.context.getProcAddress = getProcAddressEGL
 
 	return nil
-}
-
-// chooseVisualEGL returns the Visual and depth of the chosen EGLConfig.
-func chooseVisualEGL(wndconfig *wndconfig, ctxconfig *ctxconfig, fbconfig *fbconfig) (visual uintptr, depth int32, err error) {
-	native, err := chooseEGLConfig(ctxconfig, fbconfig)
-	if err != nil {
-		return 0, 0, err
-	}
-
-	var visualID int32
-	_glfw.platformContext.egl.GetConfigAttrib(_glfw.platformContext.egl.display, native, _EGL_NATIVE_VISUAL_ID, &visualID)
-
-	var desired _XVisualInfo
-	desired.Screen = int32(_glfw.platformWindow.screen)
-	desired.Visualid = _VisualID(visualID)
-
-	var count int32
-	resultPtr := xGetVisualInfo(_glfw.platformWindow.display, _VisualScreenMask|_VisualIDMask, &desired, &count)
-	if resultPtr == 0 {
-		return 0, 0, fmt.Errorf("glfw: egl: failed to retrieve Visual for EGLConfig: %w", PlatformError)
-	}
-	defer xFree(resultPtr)
-
-	result := (*_XVisualInfo)(unsafe.Pointer(resultPtr))
-	visual = result.Visual
-	depth = result.Depth
-
-	return visual, depth, nil
 }
