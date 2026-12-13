@@ -68,6 +68,7 @@ func (w *Window) applySize(width, height, fbWidth, fbHeight int) {
 		wlEGLWindowResize(w.platform.wl.eglWindow, int32(fbWidth), int32(fbHeight), 0, 0)
 	}
 	w.updateSizeLimits()
+	w.updateDecorations()
 
 	if fbChanged {
 		w.inputFramebufferSize(fbWidth, fbHeight)
@@ -109,7 +110,7 @@ func (w *Window) setScale(scale uint32) {
 
 // updateSizeLimits sends the size limits of the window to the compositor.
 func (w *Window) updateSizeLimits() {
-	if w.platform.wl.xdgToplevel == 0 {
+	if !w.hasShell() {
 		return
 	}
 
@@ -138,8 +139,7 @@ func (w *Window) updateSizeLimits() {
 			maxWidth, maxHeight = limit(w.maxwidth), limit(w.maxheight)
 		}
 	}
-	wlRequest(w.platform.wl.xdgToplevel, xdgToplevelSetMinSize, wlInt(int32(minWidth)), wlInt(int32(minHeight)))
-	wlRequest(w.platform.wl.xdgToplevel, xdgToplevelSetMaxSize, wlInt(int32(maxWidth)), wlInt(int32(maxHeight)))
+	w.shellSetSizeLimits(minWidth, minHeight, maxWidth, maxHeight)
 }
 
 // updateFocus tells the shared core when the input focus of the window has
@@ -200,6 +200,73 @@ func (w *Window) applyCursor() {
 	wlRequest(wl.cursorShapeDevice, wpCursorShapeDeviceSetShape, wlUint(wl.pointerEnterSerial), wlUint(shape))
 }
 
+// wlConfigure is a configuration of a window from the compositor, which
+// comes from the xdg-shell objects or from libdecor.
+type wlConfigure struct {
+	// The size in logical coordinates, or zero when the compositor leaves
+	// the size to the client. From the xdg-shell objects it includes the
+	// plain decorations. From libdecor it is the size of the content.
+	width, height int
+
+	activated  bool
+	maximized  bool
+	fullscreen bool
+	suspended  bool
+
+	// mandatory reports whether the compositor requires the size, which is
+	// true while the window is maximized, fullscreen or tiled.
+	mandatory bool
+	// followSuggestion reports whether the window takes a size that is not
+	// mandatory.
+	followSuggestion bool
+}
+
+// applyConfigure gives the window the state and the size of a
+// configuration.
+func (w *Window) applyConfigure(c wlConfigure) {
+	wasMandatory := w.platform.wl.sizeMandatory
+	w.platform.wl.sizeMandatory = c.mandatory
+	w.platform.wl.fullscreen = c.fullscreen
+	w.platform.wl.activated = c.activated
+
+	// Wayland does not say whether a window is minimized. A window that the
+	// program has minimized is no longer minimized when it becomes active,
+	// or when the compositor says that it can be seen again.
+	if c.activated || (w.platform.wl.suspended && !c.suspended) {
+		w.platform.wl.iconified = false
+	}
+	w.platform.wl.suspended = c.suspended
+
+	// The plain decorations come and go with the fullscreen state, and the
+	// size of the content follows from the decorations that the window has
+	// in its new state.
+	w.updateDecorations()
+	left, top, right, bottom := w.decorationInsets()
+	width := c.width - left - right
+	height := c.height - top - bottom
+	hasSize := c.width > 0 && c.height > 0 && width > 0 && height > 0
+
+	switch {
+	case wasMandatory && !c.mandatory && w.platform.wl.restoreWidth > 0 && w.platform.wl.restoreHeight > 0:
+		// The window is free again, so it returns to the size that it had
+		// before.
+		w.resizeLogical(w.platform.wl.restoreWidth, w.platform.wl.restoreHeight)
+	case hasSize && c.mandatory:
+		w.resizeLogical(width, height)
+	case hasSize && c.followSuggestion && (width != w.platform.wl.width || height != w.platform.wl.height):
+		// A suggestion that repeats the size of the window changes nothing.
+		// Without this check the buffer could change by a pixel, because
+		// the program chose its size in pixels and the suggestion is in
+		// logical coordinates.
+		w.resizeLogical(width, height)
+	}
+
+	if c.maximized != w.platform.wl.maximized {
+		w.platform.wl.maximized = c.maximized
+		w.inputWindowMaximize(c.maximized)
+	}
+}
+
 var xdgSurfaceListener = newWLListener(xdgSurfaceHandleConfigure)
 
 func xdgSurfaceHandleConfigure(data, xdgSurface uintptr, serial uint32) {
@@ -214,29 +281,22 @@ func xdgSurfaceHandleConfigure(data, xdgSurface uintptr, serial uint32) {
 		return
 	}
 
+	// Without a mandatory state the size in the event is only a suggestion,
+	// and the application decides the size of its window. The window
+	// follows the suggestion while the user resizes it, and that size is
+	// then the size of the window like one that the application chose.
 	p := w.platform.wl.pending
-	wasMandatory := w.platform.wl.sizeMandatory
-	w.platform.wl.sizeMandatory = p.mandatory
-	w.platform.wl.fullscreen = p.fullscreen
-	w.platform.wl.activated = p.activated
-	if p.activated {
-		w.platform.wl.iconified = false
-	}
+	w.applyConfigure(wlConfigure{
+		width:      p.width,
+		height:     p.height,
+		activated:  p.activated,
+		maximized:  p.maximized,
+		fullscreen: p.fullscreen,
+		suspended:  p.suspended,
+		mandatory:  p.mandatory,
 
-	switch {
-	case p.mandatory && p.width > 0 && p.height > 0:
-		w.resizeLogical(p.width, p.height)
-	case wasMandatory && w.platform.wl.restoreWidth > 0 && w.platform.wl.restoreHeight > 0:
-		// The window is free again, so it returns to the size that it had
-		// before. Without a mandatory state the size in the event is only a
-		// suggestion, and the application decides the size of its window.
-		w.resizeLogical(w.platform.wl.restoreWidth, w.platform.wl.restoreHeight)
-	}
-
-	if p.maximized != w.platform.wl.maximized {
-		w.platform.wl.maximized = p.maximized
-		w.inputWindowMaximize(p.maximized)
-	}
+		followSuggestion: p.resizing,
+	})
 
 	wlRequest(xdgSurface, xdgSurfaceAckConfigure, wlUint(serial))
 	w.platform.wl.configured = true
@@ -273,7 +333,9 @@ func xdgToplevelHandleConfigure(data, xdgToplevel uintptr, width, height int32, 
 	p.activated = false
 	p.maximized = false
 	p.fullscreen = false
+	p.suspended = false
 	p.mandatory = false
+	p.resizing = false
 	for _, state := range wlUint32Array(states) {
 		switch state {
 		case xdgToplevelStateMaximized:
@@ -282,12 +344,15 @@ func xdgToplevelHandleConfigure(data, xdgToplevel uintptr, width, height int32, 
 		case xdgToplevelStateFullscreen:
 			p.fullscreen = true
 			p.mandatory = true
-		case xdgToplevelStateResizing,
-			xdgToplevelStateTiledLeft, xdgToplevelStateTiledRight,
+		case xdgToplevelStateTiledLeft, xdgToplevelStateTiledRight,
 			xdgToplevelStateTiledTop, xdgToplevelStateTiledBottom:
 			p.mandatory = true
+		case xdgToplevelStateResizing:
+			p.resizing = true
 		case xdgToplevelStateActivated:
 			p.activated = true
+		case xdgToplevelStateSuspended:
+			p.suspended = true
 		}
 	}
 }
@@ -317,12 +382,59 @@ func fractionalScaleHandlePreferredScale(data, fractionalScale uintptr, scale ui
 
 // createShellObjects gives the surface the role of a toplevel window, which
 // is what shows the window, and waits for the compositor to configure it.
+// The xdg-shell objects belong to libdecor when it decorates the window, and
+// to the platform otherwise.
 func (w *Window) createShellObjects() error {
 	wl := &_glfw.platformWindow.wl
 
-	if w.platform.wl.xdgToplevel != 0 {
+	if w.hasShell() {
 		return nil
 	}
+
+	if !useLibdecor() || !w.createLibdecorFrame() {
+		if err := w.createXdgShellObjects(); err != nil {
+			return err
+		}
+	}
+
+	if w.monitor != nil {
+		w.shellSetFullscreen(w.monitor)
+	} else if w.platform.wl.wantMaximized {
+		w.shellSetMaximized()
+	}
+	w.platform.wl.wantMaximized = false
+	w.updateSizeLimits()
+
+	if frame := w.platform.wl.decoration.libdecorFrame; frame != 0 {
+		if !w.decorated {
+			wl.libdecor.frameSetVisibility(frame, false)
+		}
+		// This commits the surface for the first time.
+		wl.libdecor.frameMap(frame)
+	} else {
+		// The first commit has no buffer. The compositor answers it with
+		// the first configure event, and only then may a buffer be
+		// attached.
+		wlRequest(w.platform.wl.surface, wlSurfaceCommit)
+	}
+	for i := 0; !w.platform.wl.configured; i++ {
+		if wlDisplayRoundtrip(wl.display) < 0 || i == 100 {
+			return fmt.Errorf("glfw: wayland: the compositor did not configure the window: %w", PlatformError)
+		}
+		if wl.libdecor.context != 0 {
+			wl.libdecor.dispatch(wl.libdecor.context, 0)
+		}
+	}
+
+	w.platform.wl.visible.Store(true)
+	w.updateFocus()
+	return nil
+}
+
+// createXdgShellObjects creates the xdg_surface and the xdg_toplevel of the
+// window, and chooses who draws its decorations.
+func (w *Window) createXdgShellObjects() error {
+	wl := &_glfw.platformWindow.wl
 
 	w.platform.wl.xdgSurface = wlConstructor(wl.wmBase, xdgWmBaseGetXdgSurface,
 		xdgSurfaceInterface.addr(), wlNewID, wlObject(w.platform.wl.surface))
@@ -343,36 +455,45 @@ func (w *Window) createShellObjects() error {
 	}
 	w.sendString(xdgToplevelSetTitle, w.platform.wl.title)
 
-	if w.monitor != nil {
-		wlRequest(w.platform.wl.xdgToplevel, xdgToplevelSetFullscreen, wlObject(w.monitor.platform.wl.output))
-	} else if w.platform.wl.wantMaximized {
-		wlRequest(w.platform.wl.xdgToplevel, xdgToplevelSetMaximized)
+	// The compositor draws the decorations when it can. Otherwise the
+	// platform draws the plain ones, unless the user asked for none.
+	request := wl.decorationRequest
+	switch {
+	case wl.decorationManager != 0 && (request == "" || request == "server"):
+		w.createXdgDecoration()
+	case request == "" || request == "fallback" || request == "libdecor":
+		w.platform.wl.decoration.clientSide = true
 	}
-	w.platform.wl.wantMaximized = false
-	w.updateSizeLimits()
-
-	// The first commit has no buffer. The compositor answers it with the
-	// first configure event, and only then may a buffer be attached.
-	wlRequest(w.platform.wl.surface, wlSurfaceCommit)
-	for !w.platform.wl.configured {
-		if wlDisplayRoundtrip(wl.display) < 0 {
-			return fmt.Errorf("glfw: wayland: failed to talk to the compositor: %w", PlatformError)
-		}
-	}
-
-	w.platform.wl.visible.Store(true)
-	w.updateFocus()
+	w.updateDecorations()
 	return nil
 }
 
 // destroyShellObjects takes the toplevel role from the surface, which hides
 // the window.
 func (w *Window) destroyShellObjects() {
+	wl := &_glfw.platformWindow.wl
+	d := &w.platform.wl.decoration
+
 	w.platform.wl.visible.Store(false)
 	w.platform.wl.configured = false
 	w.platform.wl.activated = false
 	w.platform.wl.sizeMandatory = false
 	w.platform.wl.fullscreen = false
+	w.platform.wl.suspended = false
+
+	w.destroyPlainDecorations()
+	d.clientSide = false
+	if d.xdgDecoration != 0 {
+		wlDestroyRequest(d.xdgDecoration, zxdgToplevelDecorationDestroy)
+		d.xdgDecoration = 0
+	}
+	if d.libdecorFrame != 0 {
+		// The library destroys the xdg-shell objects of its frame.
+		if wl.libdecor.context != 0 {
+			wl.libdecor.frameUnref(d.libdecorFrame)
+		}
+		d.libdecorFrame = 0
+	}
 
 	if w.platform.wl.xdgToplevel != 0 {
 		wlDestroyRequest(w.platform.wl.xdgToplevel, xdgToplevelDestroy)
@@ -547,8 +668,8 @@ func (w *Window) platformDestroyWindowWayland() error {
 
 func (w *Window) platformSetWindowTitleWayland(title string) error {
 	w.platform.wl.title = title
-	if w.platform.wl.xdgToplevel != 0 {
-		w.sendString(xdgToplevelSetTitle, title)
+	if w.hasShell() {
+		w.shellSetTitle(title)
 	}
 	return nil
 }
@@ -588,6 +709,7 @@ func (w *Window) platformSetWindowSizeWayland(width, height int) error {
 	// The buffer gets exactly the requested size, even when the logical
 	// size had to be rounded.
 	w.applySize(logicalWidth, logicalHeight, width, height)
+	w.libdecorCommitSize()
 	return nil
 }
 
@@ -607,8 +729,17 @@ func (w *Window) platformGetFramebufferSizeWayland() (width, height int, err err
 }
 
 func (w *Window) platformGetWindowFrameSizeWayland() (left, top, right, bottom int, err error) {
-	// The platform draws no decorations.
-	return 0, 0, 0, 0, nil
+	// The sizes of the plain decorations are known. The compositor and
+	// libdecor do not tell the sizes of theirs.
+	l, t, r, b := w.decorationInsets()
+	scale := w.platform.wl.scale
+	px := func(logical int) int {
+		if logical == 0 {
+			return 0
+		}
+		return pixelsFromLogical(logical, scale)
+	}
+	return px(l), px(t), px(r), px(b), nil
 }
 
 func (w *Window) platformGetWindowContentScaleWayland() (xscale, yscale float32, err error) {
@@ -617,30 +748,30 @@ func (w *Window) platformGetWindowContentScaleWayland() (xscale, yscale float32,
 }
 
 func (w *Window) platformIconifyWindowWayland() {
-	if w.platform.wl.xdgToplevel != 0 {
-		wlRequest(w.platform.wl.xdgToplevel, xdgToplevelSetMinimized)
+	if w.hasShell() {
+		w.shellSetMinimized()
 		w.platform.wl.iconified = true
 	}
 }
 
 func (w *Window) platformRestoreWindowWayland() {
-	if w.platform.wl.xdgToplevel == 0 {
+	if !w.hasShell() {
 		return
 	}
 	// A Wayland client cannot restore a minimized window. Only the user
 	// can do that.
 	w.platform.wl.iconified = false
 	if w.platform.wl.maximized {
-		wlRequest(w.platform.wl.xdgToplevel, xdgToplevelUnsetMaximized)
+		w.shellUnsetMaximized()
 	}
 }
 
 func (w *Window) platformMaximizeWindowWayland() error {
-	if w.platform.wl.xdgToplevel == 0 {
+	if !w.hasShell() {
 		w.platform.wl.wantMaximized = true
 		return nil
 	}
-	wlRequest(w.platform.wl.xdgToplevel, xdgToplevelSetMaximized)
+	w.shellSetMaximized()
 	return nil
 }
 
@@ -651,7 +782,7 @@ func (w *Window) platformShowWindowWayland() {
 }
 
 func (w *Window) platformHideWindowWayland() {
-	if w.platform.wl.xdgToplevel == 0 {
+	if !w.hasShell() {
 		return
 	}
 	w.destroyShellObjects()
@@ -696,9 +827,9 @@ func (w *Window) platformSetWindowMonitorWayland(monitor *Monitor, xpos, ypos, w
 	if monitor != nil {
 		monitor.inputMonitorWindow(w)
 		w.setFullscreenMode(monitor, width, height)
-		if w.platform.wl.xdgToplevel != 0 {
+		if w.hasShell() {
 			w.updateSizeLimits()
-			wlRequest(w.platform.wl.xdgToplevel, xdgToplevelSetFullscreen, wlObject(monitor.platform.wl.output))
+			w.shellSetFullscreen(monitor)
 			if w.platform.wl.fullscreen {
 				// The window is fullscreen already, so no configure event
 				// will apply a new buffer size.
@@ -711,14 +842,18 @@ func (w *Window) platformSetWindowMonitorWayland(monitor *Monitor, xpos, ypos, w
 	w.setFullscreenMode(nil, 0, 0)
 	w.platform.wl.restoreWidth = logicalFromPixels(width, w.platform.wl.scale)
 	w.platform.wl.restoreHeight = logicalFromPixels(height, w.platform.wl.scale)
-	if w.platform.wl.xdgToplevel != 0 {
+	if w.hasShell() {
 		// The configure event that answers this request gives the window
 		// its restored size.
-		wlRequest(w.platform.wl.xdgToplevel, xdgToplevelUnsetFullscreen)
+		w.shellUnsetFullscreen()
 		w.updateSizeLimits()
+		// The program may have switched the decorations while the window
+		// was fullscreen, when the shared core does not tell the platform.
+		w.setDecorated(w.decorated)
 	}
 	if !w.platform.wl.sizeMandatory {
 		w.applySize(w.platform.wl.restoreWidth, w.platform.wl.restoreHeight, width, height)
+		w.libdecorCommitSize()
 	}
 	return nil
 }
@@ -753,7 +888,9 @@ func (w *Window) platformSetWindowResizableWayland(enabled bool) error {
 }
 
 func (w *Window) platformSetWindowDecoratedWayland(enabled bool) error {
-	// The platform draws no decorations yet.
+	if w.hasShell() {
+		w.setDecorated(enabled)
+	}
 	return nil
 }
 
@@ -851,6 +988,11 @@ func handleEvents(timeout int) error {
 
 	if wlDisplayDispatchPending(wl.display) < 0 {
 		return connectionLost()
+	}
+	if wl.libdecor.context != 0 {
+		// This also runs the main loop of the plugin that draws the
+		// decorations.
+		wl.libdecor.dispatch(wl.libdecor.context, 0)
 	}
 	fireKeyRepeats()
 	wlDisplayFlush(wl.display)

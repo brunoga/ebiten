@@ -210,6 +210,14 @@ func registryHandleGlobal(data, registry uintptr, name uint32, iface uintptr, ve
 		for _, monitor := range wl.outputs {
 			monitor.addXdgOutput()
 		}
+	case "wl_subcompositor":
+		wl.subcompositor = wlBind(name, wlSubcompositorInterface, min(version, wlSubcompositorMaxVersion))
+	case "wl_shm":
+		wl.shm = wlBind(name, wlShmInterface, min(version, wlShmMaxVersion))
+	case "zxdg_decoration_manager_v1":
+		wl.decorationManager = wlBind(name, zxdgDecorationManagerInterface.addr(), min(version, zxdgDecorationManagerMaxVersion))
+	case "wp_single_pixel_buffer_manager_v1":
+		wl.singlePixelManager = wlBind(name, wpSinglePixelBufferInterface.addr(), min(version, wpSinglePixelBufferMaxVersion))
 	case "wp_cursor_shape_manager_v1":
 		wl.cursorShapeManager = wlBind(name, wpCursorShapeManagerInterface.addr(), min(version, wpCursorShapeManagerMaxVersion))
 		createCursorShapeDevice()
@@ -405,6 +413,10 @@ func pointerHandleEnter(data, pointer uintptr, serial uint32, surface uintptr, s
 	wl := &_glfw.platformWindow.wl
 	window := wl.windowsBySurface[surface]
 	if window == nil {
+		// The surface may be an edge of the plain decorations. It may also
+		// belong to libdecor, which handles the pointer on its surfaces by
+		// itself.
+		decorationPointerEnter(serial, surface, sx, sy)
 		return
 	}
 
@@ -422,6 +434,8 @@ func pointerHandleEnter(data, pointer uintptr, serial uint32, surface uintptr, s
 
 func pointerHandleLeave(data, pointer uintptr, serial uint32, surface uintptr) {
 	wl := &_glfw.platformWindow.wl
+	wl.decorationFocus = nil
+	wl.decorationEdge = wlDecorationEdgeNone
 	window := wl.pointerFocus
 	if window == nil {
 		return
@@ -434,6 +448,7 @@ func pointerHandleLeave(data, pointer uintptr, serial uint32, surface uintptr) {
 func pointerHandleMotion(data, pointer uintptr, time uint32, sx, sy int32) {
 	window := _glfw.platformWindow.wl.pointerFocus
 	if window == nil {
+		decorationPointerMotion(sx, sy)
 		return
 	}
 	window.inputPointerPos(sx, sy)
@@ -445,6 +460,7 @@ func pointerHandleButton(data, pointer uintptr, serial uint32, time uint32, butt
 	wl := &_glfw.platformWindow.wl
 	window := wl.pointerFocus
 	if window == nil {
+		decorationPointerButton(serial, button, state == statePressed)
 		return
 	}
 
@@ -540,6 +556,8 @@ func platformInitWayland() error {
 		return fmt.Errorf("glfw: wayland: the compositor has no xdg_wm_base: %w", APIUnavailable)
 	}
 
+	initDecorations()
+
 	return nil
 }
 
@@ -575,6 +593,19 @@ func platformTerminateWayland() error {
 		} else {
 			wlProxyDestroy(wl.seat)
 		}
+	}
+	terminateLibdecor()
+	if wl.decorationManager != 0 {
+		wlDestroyRequest(wl.decorationManager, zxdgDecorationManagerDestroy)
+	}
+	if wl.singlePixelManager != 0 {
+		wlDestroyRequest(wl.singlePixelManager, wpSinglePixelBufferManagerDestroy)
+	}
+	if wl.shm != 0 {
+		wlProxyDestroy(wl.shm)
+	}
+	if wl.subcompositor != 0 {
+		wlDestroyRequest(wl.subcompositor, wlSubcompositorDestroy)
 	}
 	if wl.xdgOutputManager != 0 {
 		wlDestroyRequest(wl.xdgOutputManager, zxdgOutputManagerDestroy)
