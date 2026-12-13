@@ -3,7 +3,7 @@
 // SPDX-FileCopyrightText: 2006-2019 Camilla Löwy <elmindreda@glfw.org>
 // SPDX-FileCopyrightText: 2026 The Ebitengine Authors
 
-//go:build (freebsd || linux || netbsd) && !ebitenginewayland
+//go:build freebsd || linux || netbsd
 
 package glfw
 
@@ -14,7 +14,7 @@ import (
 // This file is the Go translation of x11_platform_linbsd.h: the X11-specific
 // platform state embedded in the shared core's Window, Monitor, Cursor, and
 // library structs. The extension function fields are registered from the
-// dlopened extension libraries during platformInit, mirroring the C
+// dlopened extension libraries during platformInitX11, mirroring the C
 // implementation.
 
 type platformWindowState struct {
@@ -75,6 +75,9 @@ type platformWindowState struct {
 	// are accessed atomically.
 	syncValue     atomic.Uint64
 	syncRequested atomic.Bool
+
+	// The state of the window on the Wayland platform.
+	wl wlWindowState
 }
 
 type platformMonitorState struct {
@@ -85,13 +88,22 @@ type platformMonitorState struct {
 	// Index of corresponding Xinerama screen, for EWMH full screen window
 	// placement
 	index int
+
+	// The state of the monitor on the Wayland platform.
+	wl wlMonitorState
 }
 
 type platformCursorState struct {
 	handle _XID
+
+	// The state of the cursor on the Wayland platform.
+	wl wlCursorState
 }
 
 type platformLibraryWindowState struct {
+	// The state of the Wayland platform.
+	wl wlLibraryState
+
 	display uintptr // Display*
 	screen  int
 	root    _XID

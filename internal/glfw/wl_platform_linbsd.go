@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//go:build (freebsd || linux || netbsd) && ebitenginewayland
+//go:build freebsd || linux || netbsd
 
 package glfw
 
@@ -20,8 +20,10 @@ import (
 	"sync/atomic"
 )
 
-// This file holds the Wayland-specific platform state embedded in the shared
-// core's Window, Monitor, Cursor, and library structs.
+// This file holds the Wayland-specific platform state. It is the wl member
+// of the platform state of the shared core's Window, Monitor, Cursor, and
+// library structs, which x11_platform_linbsd.go defines. The EGL context
+// state is the same for both platforms and is defined there too.
 //
 // Sizes and positions that the shared core sees are in buffer pixels, as on
 // X11. The Wayland protocol works in logical coordinates, which are buffer
@@ -32,7 +34,7 @@ import (
 // the fractional-scale protocol. A scale of 160 means 160/120, or 133%.
 const wlScaleDenominator = 120
 
-type platformWindowState struct {
+type wlWindowState struct {
 	surface         uintptr // wl_surface
 	eglWindow       uintptr // wl_egl_window
 	xdgSurface      uintptr // xdg_surface
@@ -105,15 +107,9 @@ type platformWindowState struct {
 
 	// The last cursor position in buffer pixels.
 	cursorPosX, cursorPosY float64
-
-	// Callbacks for text from an input method. The platform has no input
-	// method support yet, so it stores the callbacks and never calls them.
-	preeditCallback         PreeditCallback
-	textInputCallback       TextInputCallback
-	textInputActiveCallback TextInputActiveCallback
 }
 
-type platformMonitorState struct {
+type wlMonitorState struct {
 	output    uintptr // wl_output
 	xdgOutput uintptr // zxdg_output_v1
 	// The name of the wl_output global in the registry.
@@ -138,12 +134,12 @@ type platformMonitorState struct {
 	registered bool
 }
 
-type platformCursorState struct {
+type wlCursorState struct {
 	// The shape in the cursor-shape protocol.
 	shape uint32
 }
 
-type platformLibraryWindowState struct {
+type wlLibraryState struct {
 	clientHandle uintptr // dlopened libwayland-client
 	eglHandle    uintptr // dlopened libwayland-egl
 
@@ -186,50 +182,6 @@ type platformLibraryWindowState struct {
 	// GLFW key to Linux key code LUT
 	scancodes [KeyLast + 1]int
 
-	// A pipe that wakes platformWaitEvents.
+	// A pipe that wakes platformWaitEventsWayland.
 	emptyEventPipe [2]int
-}
-
-// platformContextState and platformLibraryContextState hold the EGL context
-// state. Wayland has no other context creation API.
-type platformContextState struct {
-	egl struct {
-		config  uintptr // EGLConfig
-		handle  uintptr // EGLContext
-		surface uintptr // EGLSurface
-		client  uintptr // dlopened client library
-	}
-}
-
-type platformLibraryContextState struct {
-	egl struct {
-		major, minor int32
-		handle       uintptr
-		display      uintptr
-		prefix       bool
-
-		KHR_create_context          bool
-		KHR_create_context_no_error bool
-		KHR_gl_colorspace           bool
-		KHR_get_all_proc_addresses  bool
-		KHR_context_flush_control   bool
-		EXT_present_opaque          bool
-
-		GetConfigAttrib     func(display uintptr, config uintptr, attribute int32, value *int32) bool
-		GetConfigs          func(display uintptr, configs *uintptr, configSize int32, numConfig *int32) bool
-		GetDisplay          func(displayID uintptr) uintptr
-		GetError            func() int32
-		Initialize          func(display uintptr, major, minor *int32) bool
-		Terminate           func(display uintptr) bool
-		BindAPI             func(api int32) bool
-		CreateContext       func(display uintptr, config uintptr, shareContext uintptr, attribList *int32) uintptr
-		DestroySurface      func(display uintptr, surface uintptr) bool
-		DestroyContext      func(display uintptr, ctx uintptr) bool
-		CreateWindowSurface func(display uintptr, config uintptr, win uintptr, attribList *int32) uintptr
-		MakeCurrent         func(display uintptr, draw uintptr, read uintptr, ctx uintptr) bool
-		SwapBuffers         func(display uintptr, surface uintptr) bool
-		SwapInterval        func(display uintptr, interval int32) bool
-		QueryString         func(display uintptr, name int32) uintptr
-		GetProcAddress      func(procname string) uintptr
-	}
 }

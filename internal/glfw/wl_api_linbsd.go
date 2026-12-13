@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//go:build (freebsd || linux || netbsd) && ebitenginewayland
+//go:build freebsd || linux || netbsd
 
 package glfw
 
@@ -127,7 +127,7 @@ var (
 // loadWaylandLibraries opens libwayland-client and libwayland-egl and
 // registers the functions and data symbols that the platform uses.
 func loadWaylandLibraries() error {
-	wl := &_glfw.platformWindow
+	wl := &_glfw.platformWindow.wl
 
 	var err error
 	for _, name := range []string{"libwayland-client.so.0", "libwayland-client.so"} {
@@ -260,22 +260,32 @@ func (c *wlCString) free() {
 	c.pinner.Unpin()
 }
 
-// newWLListener converts Go functions into a table of C function pointers
-// for wl_proxy_add_listener. The table has one entry for each event of the
-// interface, in the order of the protocol. The library keeps the address of
-// the table, so the table is never freed. Call newWLListener once for each
-// interface and keep the result in a package variable.
-func newWLListener(fns ...any) *[]uintptr {
-	table := make([]uintptr, len(fns))
-	for i, fn := range fns {
-		table[i] = purego.NewCallback(fn)
-	}
-	return &table
+// wlListener holds the event handlers of one interface.
+type wlListener struct {
+	fns []any
+	// table is the array of C function pointers for wl_proxy_add_listener.
+	// The library keeps its address, so it is never freed.
+	table []uintptr
 }
 
-// wlAddListener sets the event handlers of a proxy.
-func wlAddListener(proxy uintptr, listener *[]uintptr) {
-	wlProxyAddListener(proxy, uintptr(unsafe.Pointer(&(*listener)[0])), 0)
+// newWLListener describes the event handlers of an interface. There is one
+// Go function for each event of the interface, in the order of the
+// protocol. Call newWLListener once for each interface and keep the result
+// in a package variable.
+func newWLListener(fns ...any) *wlListener {
+	return &wlListener{fns: fns}
+}
+
+// wlAddListener sets the event handlers of a proxy. The C function pointers
+// are created at the first use, so that a program on X11 creates none.
+func wlAddListener(proxy uintptr, listener *wlListener) {
+	if listener.table == nil {
+		listener.table = make([]uintptr, len(listener.fns))
+		for i, fn := range listener.fns {
+			listener.table[i] = purego.NewCallback(fn)
+		}
+	}
+	wlProxyAddListener(proxy, uintptr(unsafe.Pointer(&listener.table[0])), 0)
 }
 
 // wlUint32Array returns a copy of an array of 32-bit values.
@@ -288,18 +298,6 @@ func wlUint32Array(array uintptr) []uint32 {
 		return nil
 	}
 	return append([]uint32(nil), unsafe.Slice((*uint32)(unsafe.Pointer(a.data)), a.size/4)...)
-}
-
-// goString copies a NUL-terminated C string.
-func goString(p uintptr) string {
-	if p == 0 {
-		return ""
-	}
-	var n int
-	for *(*byte)(unsafe.Pointer(p + uintptr(n))) != 0 {
-		n++
-	}
-	return string(unsafe.Slice((*byte)(unsafe.Pointer(p)), n))
 }
 
 // wlFixedToFloat converts a wl_fixed_t, which has 8 fractional bits.

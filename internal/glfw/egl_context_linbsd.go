@@ -109,12 +109,12 @@ func chooseEGLConfig(ctxconfig *ctxconfig, fbconfig_ *fbconfig) (uintptr, error)
 
 		// Only consider EGLConfigs with associated Visuals
 		visualID := getEGLConfigAttrib(n, _EGL_NATIVE_VISUAL_ID)
-		if visualID == 0 && eglConfigsNeedVisuals {
+		if visualID == 0 && _platform.eglConfigsNeedVisuals {
 			continue
 		}
 
 		if fbconfig_.transparent {
-			u.transparent = isEGLConfigTransparent(n, visualID)
+			u.transparent = _platform.isEGLConfigTransparent(n, visualID)
 		}
 
 		if getEGLConfigAttrib(n, _EGL_RENDERABLE_TYPE)&apiBit == 0 {
@@ -289,7 +289,7 @@ func initEGL() error {
 		return fmt.Errorf("glfw: egl: failed to load required entry points: %w", PlatformError)
 	}
 
-	egl.display = getEGLNativeDisplay()
+	egl.display = _platform.getEGLNativeDisplay()
 	if egl.display == _EGL_NO_DISPLAY {
 		err := fmt.Errorf("glfw: egl: failed to get EGL display: %s: %w", getEGLErrorString(egl.GetError()), APIUnavailable)
 		terminateEGL()
@@ -446,12 +446,12 @@ func createContextEGL(window *Window, ctxconfig *ctxconfig, fbconfig *fbconfig) 
 		setAttrib(_EGL_RENDER_BUFFER, _EGL_SINGLE_BUFFER)
 	}
 
-	attribs = appendEGLPlatformSurfaceAttribs(attribs, fbconfig)
+	attribs = _platform.appendEGLSurfaceAttribs(attribs, fbconfig)
 
 	setAttrib(_EGL_NONE, _EGL_NONE)
 
 	window.context.platform.egl.surface =
-		egl.CreateWindowSurface(egl.display, config, window.eglNativeWindow(), &attribs[0])
+		egl.CreateWindowSurface(egl.display, config, _XID(_platform.getEGLNativeWindow(window)), &attribs[0])
 	if window.context.platform.egl.surface == _EGL_NO_SURFACE {
 		return fmt.Errorf("glfw: egl: failed to create window surface: %s: %w", getEGLErrorString(egl.GetError()), PlatformError)
 	}

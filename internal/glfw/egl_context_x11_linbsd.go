@@ -3,7 +3,7 @@
 // SPDX-FileCopyrightText: 2006-2019 Camilla Löwy <elmindreda@glfw.org>
 // SPDX-FileCopyrightText: 2026 The Ebitengine Authors
 
-//go:build (freebsd || linux || netbsd) && !ebitenginewayland
+//go:build freebsd || linux || netbsd
 
 package glfw
 
@@ -13,26 +13,23 @@ import (
 )
 
 // This file holds the parts of the EGL context code that depend on X11. The
-// Wayland platform has its own versions of these functions.
+// Wayland platform has its own versions of these functions, and the shared
+// code reaches both through the platform table.
 
-// eglConfigsNeedVisuals reports whether an EGLConfig is only usable when it
-// has a native visual. An X11 window needs a Visual.
-const eglConfigsNeedVisuals = true
-
-// getEGLNativeDisplay returns the EGLDisplay of the X11 display.
-func getEGLNativeDisplay() uintptr {
+// getEGLNativeDisplayX11 returns the EGLDisplay of the X11 display.
+func getEGLNativeDisplayX11() uintptr {
 	return _glfw.platformContext.egl.GetDisplay(_glfw.platformWindow.display)
 }
 
-// eglNativeWindow returns the window handle that the EGL surface is created
-// on.
-func (w *Window) eglNativeWindow() _XID {
-	return w.platform.handle
+// getEGLNativeWindowX11 returns the window handle that the EGL surface is
+// created on.
+func getEGLNativeWindowX11(w *Window) uintptr {
+	return uintptr(w.platform.handle)
 }
 
-// isEGLConfigTransparent reports whether the Visual of the EGLConfig supports
-// framebuffer transparency.
-func isEGLConfigTransparent(config uintptr, visualID int32) bool {
+// isEGLConfigTransparentX11 reports whether the Visual of the EGLConfig
+// supports framebuffer transparency.
+func isEGLConfigTransparentX11(config uintptr, visualID int32) bool {
 	var vi _XVisualInfo
 	vi.Visualid = _VisualID(visualID)
 	var count int32
@@ -44,9 +41,9 @@ func isEGLConfigTransparent(config uintptr, visualID int32) bool {
 	return isVisualTransparentX11((*_XVisualInfo)(unsafe.Pointer(visPtr)).Visual)
 }
 
-// appendEGLPlatformSurfaceAttribs appends the window surface attributes that
-// only this platform needs. X11 needs none.
-func appendEGLPlatformSurfaceAttribs(attribs []int32, fbconfig *fbconfig) []int32 {
+// appendEGLSurfaceAttribsX11 appends the window surface attributes that only
+// this platform needs. X11 needs none.
+func appendEGLSurfaceAttribsX11(attribs []int32, fbconfig *fbconfig) []int32 {
 	return attribs
 }
 

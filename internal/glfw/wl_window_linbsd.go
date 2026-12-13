@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//go:build (freebsd || linux || netbsd) && ebitenginewayland
+//go:build freebsd || linux || netbsd
 
 package glfw
 
@@ -42,30 +42,30 @@ func logicalFromPixels(pixels int, scale uint32) int {
 // applySize gives the window a logical size and a buffer size, and tells the
 // shared core when the buffer size has changed.
 func (w *Window) applySize(width, height, fbWidth, fbHeight int) {
-	if !w.platform.sizeMandatory && w.monitor == nil {
-		w.platform.restoreWidth = width
-		w.platform.restoreHeight = height
+	if !w.platform.wl.sizeMandatory && w.monitor == nil {
+		w.platform.wl.restoreWidth = width
+		w.platform.wl.restoreHeight = height
 	}
 
-	logicalChanged := width != w.platform.width || height != w.platform.height
-	fbChanged := fbWidth != w.platform.fbWidth || fbHeight != w.platform.fbHeight
+	logicalChanged := width != w.platform.wl.width || height != w.platform.wl.height
+	fbChanged := fbWidth != w.platform.wl.fbWidth || fbHeight != w.platform.wl.fbHeight
 	if !logicalChanged && !fbChanged {
 		return
 	}
 
-	w.platform.width = width
-	w.platform.height = height
-	w.platform.fbWidth = fbWidth
-	w.platform.fbHeight = fbHeight
+	w.platform.wl.width = width
+	w.platform.wl.height = height
+	w.platform.wl.fbWidth = fbWidth
+	w.platform.wl.fbHeight = fbHeight
 
 	// The viewport maps the buffer to the logical size, whatever the ratio
 	// between the two is. The new state takes effect with the next commit,
 	// which is the next buffer swap.
-	if w.platform.viewport != 0 {
-		wlRequest(w.platform.viewport, wpViewportSetDestination, wlInt(int32(width)), wlInt(int32(height)))
+	if w.platform.wl.viewport != 0 {
+		wlRequest(w.platform.wl.viewport, wpViewportSetDestination, wlInt(int32(width)), wlInt(int32(height)))
 	}
-	if w.platform.eglWindow != 0 {
-		wlEGLWindowResize(w.platform.eglWindow, int32(fbWidth), int32(fbHeight), 0, 0)
+	if w.platform.wl.eglWindow != 0 {
+		wlEGLWindowResize(w.platform.wl.eglWindow, int32(fbWidth), int32(fbHeight), 0, 0)
 	}
 	w.updateSizeLimits()
 
@@ -78,11 +78,11 @@ func (w *Window) applySize(width, height, fbWidth, fbHeight int) {
 // resizeLogical gives the window a logical size and the buffer size that
 // follows from it.
 func (w *Window) resizeLogical(width, height int) {
-	fbWidth := pixelsFromLogical(width, w.platform.scale)
-	fbHeight := pixelsFromLogical(height, w.platform.scale)
-	if w.platform.fullscreen && w.platform.modeWidth > 0 && w.platform.modeHeight > 0 {
-		fbWidth = w.platform.modeWidth
-		fbHeight = w.platform.modeHeight
+	fbWidth := pixelsFromLogical(width, w.platform.wl.scale)
+	fbHeight := pixelsFromLogical(height, w.platform.wl.scale)
+	if w.platform.wl.fullscreen && w.platform.wl.modeWidth > 0 && w.platform.wl.modeHeight > 0 {
+		fbWidth = w.platform.wl.modeWidth
+		fbHeight = w.platform.wl.modeHeight
 	}
 	w.applySize(width, height, fbWidth, fbHeight)
 }
@@ -90,18 +90,18 @@ func (w *Window) resizeLogical(width, height int) {
 // setScale changes the scale of the window. The logical size stays and the
 // buffer size follows the scale.
 func (w *Window) setScale(scale uint32) {
-	if w.platform.viewport == 0 {
+	if w.platform.wl.viewport == 0 {
 		// Without a viewport only whole scales are possible.
 		scale = (scale + wlScaleDenominator - 1) / wlScaleDenominator * wlScaleDenominator
 	}
-	if scale == 0 || scale == w.platform.scale {
+	if scale == 0 || scale == w.platform.wl.scale {
 		return
 	}
-	w.platform.scale = scale
-	if w.platform.viewport == 0 {
-		wlRequest(w.platform.surface, wlSurfaceSetBufferScale, wlInt(int32(scale/wlScaleDenominator)))
+	w.platform.wl.scale = scale
+	if w.platform.wl.viewport == 0 {
+		wlRequest(w.platform.wl.surface, wlSurfaceSetBufferScale, wlInt(int32(scale/wlScaleDenominator)))
 	}
-	w.resizeLogical(w.platform.width, w.platform.height)
+	w.resizeLogical(w.platform.wl.width, w.platform.wl.height)
 
 	s := float32(scale) / wlScaleDenominator
 	w.inputWindowContentScale(s, s)
@@ -109,7 +109,7 @@ func (w *Window) setScale(scale uint32) {
 
 // updateSizeLimits sends the size limits of the window to the compositor.
 func (w *Window) updateSizeLimits() {
-	if w.platform.xdgToplevel == 0 {
+	if w.platform.wl.xdgToplevel == 0 {
 		return
 	}
 
@@ -122,9 +122,9 @@ func (w *Window) updateSizeLimits() {
 			// A window that just left fullscreen still has the size of the
 			// monitor until the compositor configures it, so the limits
 			// are the size that the window returns to.
-			minWidth, minHeight = w.platform.width, w.platform.height
-			if w.platform.sizeMandatory && w.platform.restoreWidth > 0 && w.platform.restoreHeight > 0 {
-				minWidth, minHeight = w.platform.restoreWidth, w.platform.restoreHeight
+			minWidth, minHeight = w.platform.wl.width, w.platform.wl.height
+			if w.platform.wl.sizeMandatory && w.platform.wl.restoreWidth > 0 && w.platform.wl.restoreHeight > 0 {
+				minWidth, minHeight = w.platform.wl.restoreWidth, w.platform.wl.restoreHeight
 			}
 			maxWidth, maxHeight = minWidth, minHeight
 		} else {
@@ -132,14 +132,14 @@ func (w *Window) updateSizeLimits() {
 				if pixels == DontCare {
 					return 0
 				}
-				return logicalFromPixels(pixels, w.platform.scale)
+				return logicalFromPixels(pixels, w.platform.wl.scale)
 			}
 			minWidth, minHeight = limit(w.minwidth), limit(w.minheight)
 			maxWidth, maxHeight = limit(w.maxwidth), limit(w.maxheight)
 		}
 	}
-	wlRequest(w.platform.xdgToplevel, xdgToplevelSetMinSize, wlInt(int32(minWidth)), wlInt(int32(minHeight)))
-	wlRequest(w.platform.xdgToplevel, xdgToplevelSetMaxSize, wlInt(int32(maxWidth)), wlInt(int32(maxHeight)))
+	wlRequest(w.platform.wl.xdgToplevel, xdgToplevelSetMinSize, wlInt(int32(minWidth)), wlInt(int32(minHeight)))
+	wlRequest(w.platform.wl.xdgToplevel, xdgToplevelSetMaxSize, wlInt(int32(maxWidth)), wlInt(int32(maxHeight)))
 }
 
 // updateFocus tells the shared core when the input focus of the window has
@@ -147,15 +147,15 @@ func (w *Window) updateSizeLimits() {
 // sends a keyboard enter event, so the focus then follows the activated
 // state of the window.
 func (w *Window) updateFocus() {
-	wl := &_glfw.platformWindow
+	wl := &_glfw.platformWindow.wl
 	focused := wl.keyboardFocus == w
 	if wl.keyboard == 0 {
-		focused = w.platform.activated && w.platform.visible.Load()
+		focused = w.platform.wl.activated && w.platform.wl.visible.Load()
 	}
-	if focused == w.platform.focused {
+	if focused == w.platform.wl.focused {
 		return
 	}
-	w.platform.focused = focused
+	w.platform.wl.focused = focused
 	w.inputWindowFocus(focused)
 }
 
@@ -164,19 +164,19 @@ func (w *Window) updateFocus() {
 func (w *Window) inputPointerPos(sx, sy int32) {
 	x := wlFixedToFloat(sx)
 	y := wlFixedToFloat(sy)
-	if w.platform.width > 0 && w.platform.height > 0 {
-		x *= float64(w.platform.fbWidth) / float64(w.platform.width)
-		y *= float64(w.platform.fbHeight) / float64(w.platform.height)
+	if w.platform.wl.width > 0 && w.platform.wl.height > 0 {
+		x *= float64(w.platform.wl.fbWidth) / float64(w.platform.wl.width)
+		y *= float64(w.platform.wl.fbHeight) / float64(w.platform.wl.height)
 	}
-	w.platform.cursorPosX = x
-	w.platform.cursorPosY = y
+	w.platform.wl.cursorPosX = x
+	w.platform.wl.cursorPosY = y
 	w.inputCursorPos(x, y)
 }
 
 // applyCursor sets the cursor that the compositor shows while the pointer is
 // over the window.
 func (w *Window) applyCursor() {
-	wl := &_glfw.platformWindow
+	wl := &_glfw.platformWindow.wl
 	if wl.pointerFocus != w || wl.pointer == 0 {
 		return
 	}
@@ -194,8 +194,8 @@ func (w *Window) applyCursor() {
 		return
 	}
 	shape := uint32(wlCursorShapeDefault)
-	if w.cursor != nil && w.cursor.platform.shape != 0 {
-		shape = w.cursor.platform.shape
+	if w.cursor != nil && w.cursor.platform.wl.shape != 0 {
+		shape = w.cursor.platform.wl.shape
 	}
 	wlRequest(wl.cursorShapeDevice, wpCursorShapeDeviceSetShape, wlUint(wl.pointerEnterSerial), wlUint(shape))
 }
@@ -205,7 +205,7 @@ var xdgSurfaceListener = newWLListener(xdgSurfaceHandleConfigure)
 func xdgSurfaceHandleConfigure(data, xdgSurface uintptr, serial uint32) {
 	var w *Window
 	for _, window := range _glfw.windows {
-		if window.platform.xdgSurface == xdgSurface {
+		if window.platform.wl.xdgSurface == xdgSurface {
 			w = window
 			break
 		}
@@ -214,32 +214,32 @@ func xdgSurfaceHandleConfigure(data, xdgSurface uintptr, serial uint32) {
 		return
 	}
 
-	p := w.platform.pending
-	wasMandatory := w.platform.sizeMandatory
-	w.platform.sizeMandatory = p.mandatory
-	w.platform.fullscreen = p.fullscreen
-	w.platform.activated = p.activated
+	p := w.platform.wl.pending
+	wasMandatory := w.platform.wl.sizeMandatory
+	w.platform.wl.sizeMandatory = p.mandatory
+	w.platform.wl.fullscreen = p.fullscreen
+	w.platform.wl.activated = p.activated
 	if p.activated {
-		w.platform.iconified = false
+		w.platform.wl.iconified = false
 	}
 
 	switch {
 	case p.mandatory && p.width > 0 && p.height > 0:
 		w.resizeLogical(p.width, p.height)
-	case wasMandatory && w.platform.restoreWidth > 0 && w.platform.restoreHeight > 0:
+	case wasMandatory && w.platform.wl.restoreWidth > 0 && w.platform.wl.restoreHeight > 0:
 		// The window is free again, so it returns to the size that it had
 		// before. Without a mandatory state the size in the event is only a
 		// suggestion, and the application decides the size of its window.
-		w.resizeLogical(w.platform.restoreWidth, w.platform.restoreHeight)
+		w.resizeLogical(w.platform.wl.restoreWidth, w.platform.wl.restoreHeight)
 	}
 
-	if p.maximized != w.platform.maximized {
-		w.platform.maximized = p.maximized
+	if p.maximized != w.platform.wl.maximized {
+		w.platform.wl.maximized = p.maximized
 		w.inputWindowMaximize(p.maximized)
 	}
 
 	wlRequest(xdgSurface, xdgSurfaceAckConfigure, wlUint(serial))
-	w.platform.configured = true
+	w.platform.wl.configured = true
 
 	w.updateFocus()
 }
@@ -253,7 +253,7 @@ var xdgToplevelListener = newWLListener(
 
 func windowFromToplevel(xdgToplevel uintptr) *Window {
 	for _, window := range _glfw.windows {
-		if window.platform.xdgToplevel == xdgToplevel {
+		if window.platform.wl.xdgToplevel == xdgToplevel {
 			return window
 		}
 	}
@@ -267,7 +267,7 @@ func xdgToplevelHandleConfigure(data, xdgToplevel uintptr, width, height int32, 
 	}
 
 	// The state takes effect when the xdg_surface configure event arrives.
-	p := &w.platform.pending
+	p := &w.platform.wl.pending
 	p.width = int(width)
 	p.height = int(height)
 	p.activated = false
@@ -308,7 +308,7 @@ var fractionalScaleListener = newWLListener(fractionalScaleHandlePreferredScale)
 
 func fractionalScaleHandlePreferredScale(data, fractionalScale uintptr, scale uint32) {
 	for _, window := range _glfw.windows {
-		if window.platform.fractionalScale == fractionalScale {
+		if window.platform.wl.fractionalScale == fractionalScale {
 			window.setScale(scale)
 			return
 		}
@@ -318,49 +318,49 @@ func fractionalScaleHandlePreferredScale(data, fractionalScale uintptr, scale ui
 // createShellObjects gives the surface the role of a toplevel window, which
 // is what shows the window, and waits for the compositor to configure it.
 func (w *Window) createShellObjects() error {
-	wl := &_glfw.platformWindow
+	wl := &_glfw.platformWindow.wl
 
-	if w.platform.xdgToplevel != 0 {
+	if w.platform.wl.xdgToplevel != 0 {
 		return nil
 	}
 
-	w.platform.xdgSurface = wlConstructor(wl.wmBase, xdgWmBaseGetXdgSurface,
-		xdgSurfaceInterface.addr(), wlNewID, wlObject(w.platform.surface))
-	if w.platform.xdgSurface == 0 {
+	w.platform.wl.xdgSurface = wlConstructor(wl.wmBase, xdgWmBaseGetXdgSurface,
+		xdgSurfaceInterface.addr(), wlNewID, wlObject(w.platform.wl.surface))
+	if w.platform.wl.xdgSurface == 0 {
 		return fmt.Errorf("glfw: wayland: failed to create the xdg_surface: %w", PlatformError)
 	}
-	wlAddListener(w.platform.xdgSurface, xdgSurfaceListener)
+	wlAddListener(w.platform.wl.xdgSurface, xdgSurfaceListener)
 
-	w.platform.xdgToplevel = wlConstructor(w.platform.xdgSurface, xdgSurfaceGetToplevel,
+	w.platform.wl.xdgToplevel = wlConstructor(w.platform.wl.xdgSurface, xdgSurfaceGetToplevel,
 		xdgToplevelInterface.addr(), wlNewID)
-	if w.platform.xdgToplevel == 0 {
+	if w.platform.wl.xdgToplevel == 0 {
 		return fmt.Errorf("glfw: wayland: failed to create the xdg_toplevel: %w", PlatformError)
 	}
-	wlAddListener(w.platform.xdgToplevel, xdgToplevelListener)
+	wlAddListener(w.platform.wl.xdgToplevel, xdgToplevelListener)
 
-	if w.platform.appID != "" {
-		w.sendString(xdgToplevelSetAppID, w.platform.appID)
+	if w.platform.wl.appID != "" {
+		w.sendString(xdgToplevelSetAppID, w.platform.wl.appID)
 	}
-	w.sendString(xdgToplevelSetTitle, w.platform.title)
+	w.sendString(xdgToplevelSetTitle, w.platform.wl.title)
 
 	if w.monitor != nil {
-		wlRequest(w.platform.xdgToplevel, xdgToplevelSetFullscreen, wlObject(w.monitor.platform.output))
-	} else if w.platform.wantMaximized {
-		wlRequest(w.platform.xdgToplevel, xdgToplevelSetMaximized)
+		wlRequest(w.platform.wl.xdgToplevel, xdgToplevelSetFullscreen, wlObject(w.monitor.platform.wl.output))
+	} else if w.platform.wl.wantMaximized {
+		wlRequest(w.platform.wl.xdgToplevel, xdgToplevelSetMaximized)
 	}
-	w.platform.wantMaximized = false
+	w.platform.wl.wantMaximized = false
 	w.updateSizeLimits()
 
 	// The first commit has no buffer. The compositor answers it with the
 	// first configure event, and only then may a buffer be attached.
-	wlRequest(w.platform.surface, wlSurfaceCommit)
-	for !w.platform.configured {
+	wlRequest(w.platform.wl.surface, wlSurfaceCommit)
+	for !w.platform.wl.configured {
 		if wlDisplayRoundtrip(wl.display) < 0 {
 			return fmt.Errorf("glfw: wayland: failed to talk to the compositor: %w", PlatformError)
 		}
 	}
 
-	w.platform.visible.Store(true)
+	w.platform.wl.visible.Store(true)
 	w.updateFocus()
 	return nil
 }
@@ -368,19 +368,19 @@ func (w *Window) createShellObjects() error {
 // destroyShellObjects takes the toplevel role from the surface, which hides
 // the window.
 func (w *Window) destroyShellObjects() {
-	w.platform.visible.Store(false)
-	w.platform.configured = false
-	w.platform.activated = false
-	w.platform.sizeMandatory = false
-	w.platform.fullscreen = false
+	w.platform.wl.visible.Store(false)
+	w.platform.wl.configured = false
+	w.platform.wl.activated = false
+	w.platform.wl.sizeMandatory = false
+	w.platform.wl.fullscreen = false
 
-	if w.platform.xdgToplevel != 0 {
-		wlDestroyRequest(w.platform.xdgToplevel, xdgToplevelDestroy)
-		w.platform.xdgToplevel = 0
+	if w.platform.wl.xdgToplevel != 0 {
+		wlDestroyRequest(w.platform.wl.xdgToplevel, xdgToplevelDestroy)
+		w.platform.wl.xdgToplevel = 0
 	}
-	if w.platform.xdgSurface != 0 {
-		wlDestroyRequest(w.platform.xdgSurface, xdgSurfaceDestroy)
-		w.platform.xdgSurface = 0
+	if w.platform.wl.xdgSurface != 0 {
+		wlDestroyRequest(w.platform.wl.xdgSurface, xdgSurfaceDestroy)
+		w.platform.wl.xdgSurface = 0
 	}
 }
 
@@ -388,45 +388,45 @@ func (w *Window) destroyShellObjects() {
 func (w *Window) sendString(opcode uint32, s string) {
 	c := newWLCString(s)
 	defer c.free()
-	wlRequest(w.platform.xdgToplevel, opcode, c.arg())
+	wlRequest(w.platform.wl.xdgToplevel, opcode, c.arg())
 }
 
-func (w *Window) platformCreateWindow(wndconfig *wndconfig, ctxconfig *ctxconfig, fbconfig_ *fbconfig) error {
-	wl := &_glfw.platformWindow
+func (w *Window) platformCreateWindowWayland(wndconfig *wndconfig, ctxconfig *ctxconfig, fbconfig_ *fbconfig) error {
+	wl := &_glfw.platformWindow.wl
 
-	w.platform.surface = wlConstructor(wl.compositor, wlCompositorCreateSurface, wlSurfaceInterface, wlNewID)
-	if w.platform.surface == 0 {
+	w.platform.wl.surface = wlConstructor(wl.compositor, wlCompositorCreateSurface, wlSurfaceInterface, wlNewID)
+	if w.platform.wl.surface == 0 {
 		return fmt.Errorf("glfw: wayland: failed to create the surface: %w", PlatformError)
 	}
-	wl.windowsBySurface[w.platform.surface] = w
+	wl.windowsBySurface[w.platform.wl.surface] = w
 
-	w.platform.title = wndconfig.title
-	w.platform.appID = wndconfig.instanceName
-	w.platform.transparent = fbconfig_.transparent
-	w.platform.wantMaximized = wndconfig.maximized
+	w.platform.wl.title = wndconfig.title
+	w.platform.wl.appID = wndconfig.instanceName
+	w.platform.wl.transparent = fbconfig_.transparent
+	w.platform.wl.wantMaximized = wndconfig.maximized
 
 	// The fractional scale of a window is only known once the window is on
 	// an output. Until then the window has the scale of its monitor, or of
 	// the first monitor.
-	w.platform.scale = wlScaleDenominator
+	w.platform.wl.scale = wlScaleDenominator
 	if w.monitor != nil {
-		w.platform.scale = w.monitor.scale120()
+		w.platform.wl.scale = w.monitor.scale120()
 	} else if len(_glfw.monitors) > 0 {
-		w.platform.scale = _glfw.monitors[0].scale120()
+		w.platform.wl.scale = _glfw.monitors[0].scale120()
 	}
 
 	if wl.viewporter != 0 {
-		w.platform.viewport = wlConstructor(wl.viewporter, wpViewporterGetViewport,
-			wpViewportInterface.addr(), wlNewID, wlObject(w.platform.surface))
+		w.platform.wl.viewport = wlConstructor(wl.viewporter, wpViewporterGetViewport,
+			wpViewportInterface.addr(), wlNewID, wlObject(w.platform.wl.surface))
 	}
-	if w.platform.viewport != 0 && wl.fractionalScaleManager != 0 {
-		w.platform.fractionalScale = wlConstructor(wl.fractionalScaleManager, wpFractionalScaleManagerGetFractionalScale,
-			wpFractionalScaleInterface.addr(), wlNewID, wlObject(w.platform.surface))
-		wlAddListener(w.platform.fractionalScale, fractionalScaleListener)
+	if w.platform.wl.viewport != 0 && wl.fractionalScaleManager != 0 {
+		w.platform.wl.fractionalScale = wlConstructor(wl.fractionalScaleManager, wpFractionalScaleManagerGetFractionalScale,
+			wpFractionalScaleInterface.addr(), wlNewID, wlObject(w.platform.wl.surface))
+		wlAddListener(w.platform.wl.fractionalScale, fractionalScaleListener)
 	}
-	if w.platform.viewport == 0 {
-		w.platform.scale = (w.platform.scale + wlScaleDenominator - 1) / wlScaleDenominator * wlScaleDenominator
-		wlRequest(w.platform.surface, wlSurfaceSetBufferScale, wlInt(int32(w.platform.scale/wlScaleDenominator)))
+	if w.platform.wl.viewport == 0 {
+		w.platform.wl.scale = (w.platform.wl.scale + wlScaleDenominator - 1) / wlScaleDenominator * wlScaleDenominator
+		wlRequest(w.platform.wl.surface, wlSurfaceSetBufferScale, wlInt(int32(w.platform.wl.scale/wlScaleDenominator)))
 	}
 
 	if !fbconfig_.transparent {
@@ -435,19 +435,19 @@ func (w *Window) platformCreateWindow(wndconfig *wndconfig, ctxconfig *ctxconfig
 		// large rectangle covers every size that the window will have.
 		region := wlConstructor(wl.compositor, wlCompositorCreateRegion, wlRegionInterface, wlNewID)
 		wlRequest(region, wlRegionAdd, wlInt(0), wlInt(0), wlInt(math.MaxInt32), wlInt(math.MaxInt32))
-		wlRequest(w.platform.surface, wlSurfaceSetOpaqueRegion, wlObject(region))
+		wlRequest(w.platform.wl.surface, wlSurfaceSetOpaqueRegion, wlObject(region))
 		wlDestroyRequest(region, wlRegionDestroy)
 	}
 
 	// The shared core gives the size in buffer pixels.
-	w.platform.fbWidth = wndconfig.width
-	w.platform.fbHeight = wndconfig.height
-	w.platform.width = logicalFromPixels(wndconfig.width, w.platform.scale)
-	w.platform.height = logicalFromPixels(wndconfig.height, w.platform.scale)
-	w.platform.restoreWidth = w.platform.width
-	w.platform.restoreHeight = w.platform.height
-	if w.platform.viewport != 0 {
-		wlRequest(w.platform.viewport, wpViewportSetDestination, wlInt(int32(w.platform.width)), wlInt(int32(w.platform.height)))
+	w.platform.wl.fbWidth = wndconfig.width
+	w.platform.wl.fbHeight = wndconfig.height
+	w.platform.wl.width = logicalFromPixels(wndconfig.width, w.platform.wl.scale)
+	w.platform.wl.height = logicalFromPixels(wndconfig.height, w.platform.wl.scale)
+	w.platform.wl.restoreWidth = w.platform.wl.width
+	w.platform.wl.restoreHeight = w.platform.wl.height
+	if w.platform.wl.viewport != 0 {
+		wlRequest(w.platform.wl.viewport, wpViewportSetDestination, wlInt(int32(w.platform.wl.width)), wlInt(int32(w.platform.wl.height)))
 	}
 
 	if ctxconfig.client != NoAPI {
@@ -460,8 +460,8 @@ func (w *Window) platformCreateWindow(wndconfig *wndconfig, ctxconfig *ctxconfig
 			return err
 		}
 
-		w.platform.eglWindow = wlEGLWindowCreate(w.platform.surface, int32(w.platform.fbWidth), int32(w.platform.fbHeight))
-		if w.platform.eglWindow == 0 {
+		w.platform.wl.eglWindow = wlEGLWindowCreate(w.platform.wl.surface, int32(w.platform.wl.fbWidth), int32(w.platform.wl.fbHeight))
+		if w.platform.wl.eglWindow == 0 {
 			return fmt.Errorf("glfw: wayland: failed to create the EGL window: %w", PlatformError)
 		}
 
@@ -474,7 +474,7 @@ func (w *Window) platformCreateWindow(wndconfig *wndconfig, ctxconfig *ctxconfig
 		// would show a window that is meant to be hidden.
 		swapBuffers := w.context.swapBuffers
 		w.context.swapBuffers = func(window *Window) error {
-			if !window.platform.visible.Load() {
+			if !window.platform.wl.visible.Load() {
 				return nil
 			}
 			return swapBuffers(window)
@@ -499,8 +499,8 @@ func (w *Window) platformCreateWindow(wndconfig *wndconfig, ctxconfig *ctxconfig
 	return nil
 }
 
-func (w *Window) platformDestroyWindow() error {
-	wl := &_glfw.platformWindow
+func (w *Window) platformDestroyWindowWayland() error {
+	wl := &_glfw.platformWindow.wl
 
 	if wl.pointerFocus == w {
 		wl.pointerFocus = nil
@@ -518,25 +518,25 @@ func (w *Window) platformDestroyWindow() error {
 		err = w.context.destroy(w)
 	}
 
-	if w.platform.eglWindow != 0 {
-		wlEGLWindowDestroy(w.platform.eglWindow)
-		w.platform.eglWindow = 0
+	if w.platform.wl.eglWindow != 0 {
+		wlEGLWindowDestroy(w.platform.wl.eglWindow)
+		w.platform.wl.eglWindow = 0
 	}
 
 	w.destroyShellObjects()
 
-	if w.platform.fractionalScale != 0 {
-		wlDestroyRequest(w.platform.fractionalScale, wpFractionalScaleDestroy)
-		w.platform.fractionalScale = 0
+	if w.platform.wl.fractionalScale != 0 {
+		wlDestroyRequest(w.platform.wl.fractionalScale, wpFractionalScaleDestroy)
+		w.platform.wl.fractionalScale = 0
 	}
-	if w.platform.viewport != 0 {
-		wlDestroyRequest(w.platform.viewport, wpViewportDestroy)
-		w.platform.viewport = 0
+	if w.platform.wl.viewport != 0 {
+		wlDestroyRequest(w.platform.wl.viewport, wpViewportDestroy)
+		w.platform.wl.viewport = 0
 	}
-	if w.platform.surface != 0 {
-		delete(wl.windowsBySurface, w.platform.surface)
-		wlDestroyRequest(w.platform.surface, wlSurfaceDestroy)
-		w.platform.surface = 0
+	if w.platform.wl.surface != 0 {
+		delete(wl.windowsBySurface, w.platform.wl.surface)
+		wlDestroyRequest(w.platform.wl.surface, wlSurfaceDestroy)
+		w.platform.wl.surface = 0
 	}
 
 	if wl.display != 0 {
@@ -545,43 +545,43 @@ func (w *Window) platformDestroyWindow() error {
 	return err
 }
 
-func (w *Window) platformSetWindowTitle(title string) error {
-	w.platform.title = title
-	if w.platform.xdgToplevel != 0 {
+func (w *Window) platformSetWindowTitleWayland(title string) error {
+	w.platform.wl.title = title
+	if w.platform.wl.xdgToplevel != 0 {
 		w.sendString(xdgToplevelSetTitle, title)
 	}
 	return nil
 }
 
-func (w *Window) platformSetWindowIcon(images []*Image) error {
+func (w *Window) platformSetWindowIconWayland(images []*Image) error {
 	// A Wayland window takes its icon from the desktop entry that matches
 	// its app ID.
 	return nil
 }
 
-func (w *Window) platformGetWindowPos() (xpos, ypos int, err error) {
+func (w *Window) platformGetWindowPosWayland() (xpos, ypos int, err error) {
 	// A Wayland client cannot know where its window is.
 	return 0, 0, nil
 }
 
-func (w *Window) platformSetWindowPos(xpos, ypos int) error {
+func (w *Window) platformSetWindowPosWayland(xpos, ypos int) error {
 	// A Wayland client cannot place its window.
 	return nil
 }
 
-func (w *Window) platformGetWindowSize() (width, height int, err error) {
-	return w.platform.fbWidth, w.platform.fbHeight, nil
+func (w *Window) platformGetWindowSizeWayland() (width, height int, err error) {
+	return w.platform.wl.fbWidth, w.platform.wl.fbHeight, nil
 }
 
-func (w *Window) platformSetWindowSize(width, height int) error {
-	logicalWidth := logicalFromPixels(width, w.platform.scale)
-	logicalHeight := logicalFromPixels(height, w.platform.scale)
+func (w *Window) platformSetWindowSizeWayland(width, height int) error {
+	logicalWidth := logicalFromPixels(width, w.platform.wl.scale)
+	logicalHeight := logicalFromPixels(height, w.platform.wl.scale)
 
-	if w.monitor != nil || w.platform.sizeMandatory {
+	if w.monitor != nil || w.platform.wl.sizeMandatory {
 		// The compositor decides the size now. The window gets the
 		// requested size when it is free again.
-		w.platform.restoreWidth = logicalWidth
-		w.platform.restoreHeight = logicalHeight
+		w.platform.wl.restoreWidth = logicalWidth
+		w.platform.wl.restoreHeight = logicalHeight
 		return nil
 	}
 
@@ -591,81 +591,81 @@ func (w *Window) platformSetWindowSize(width, height int) error {
 	return nil
 }
 
-func (w *Window) platformSetWindowSizeLimits(minwidth, minheight, maxwidth, maxheight int) error {
+func (w *Window) platformSetWindowSizeLimitsWayland(minwidth, minheight, maxwidth, maxheight int) error {
 	w.updateSizeLimits()
 	return nil
 }
 
-func (w *Window) platformSetWindowAspectRatio(numer, denom int) error {
+func (w *Window) platformSetWindowAspectRatioWayland(numer, denom int) error {
 	// The xdg-shell protocol has no aspect ratio. The platform would have
 	// to apply the ratio itself to each size from the compositor.
 	return nil
 }
 
-func (w *Window) platformGetFramebufferSize() (width, height int, err error) {
-	return w.platform.fbWidth, w.platform.fbHeight, nil
+func (w *Window) platformGetFramebufferSizeWayland() (width, height int, err error) {
+	return w.platform.wl.fbWidth, w.platform.wl.fbHeight, nil
 }
 
-func (w *Window) platformGetWindowFrameSize() (left, top, right, bottom int, err error) {
+func (w *Window) platformGetWindowFrameSizeWayland() (left, top, right, bottom int, err error) {
 	// The platform draws no decorations.
 	return 0, 0, 0, 0, nil
 }
 
-func (w *Window) platformGetWindowContentScale() (xscale, yscale float32, err error) {
-	scale := float32(w.platform.scale) / wlScaleDenominator
+func (w *Window) platformGetWindowContentScaleWayland() (xscale, yscale float32, err error) {
+	scale := float32(w.platform.wl.scale) / wlScaleDenominator
 	return scale, scale, nil
 }
 
-func (w *Window) platformIconifyWindow() {
-	if w.platform.xdgToplevel != 0 {
-		wlRequest(w.platform.xdgToplevel, xdgToplevelSetMinimized)
-		w.platform.iconified = true
+func (w *Window) platformIconifyWindowWayland() {
+	if w.platform.wl.xdgToplevel != 0 {
+		wlRequest(w.platform.wl.xdgToplevel, xdgToplevelSetMinimized)
+		w.platform.wl.iconified = true
 	}
 }
 
-func (w *Window) platformRestoreWindow() {
-	if w.platform.xdgToplevel == 0 {
+func (w *Window) platformRestoreWindowWayland() {
+	if w.platform.wl.xdgToplevel == 0 {
 		return
 	}
 	// A Wayland client cannot restore a minimized window. Only the user
 	// can do that.
-	w.platform.iconified = false
-	if w.platform.maximized {
-		wlRequest(w.platform.xdgToplevel, xdgToplevelUnsetMaximized)
+	w.platform.wl.iconified = false
+	if w.platform.wl.maximized {
+		wlRequest(w.platform.wl.xdgToplevel, xdgToplevelUnsetMaximized)
 	}
 }
 
-func (w *Window) platformMaximizeWindow() error {
-	if w.platform.xdgToplevel == 0 {
-		w.platform.wantMaximized = true
+func (w *Window) platformMaximizeWindowWayland() error {
+	if w.platform.wl.xdgToplevel == 0 {
+		w.platform.wl.wantMaximized = true
 		return nil
 	}
-	wlRequest(w.platform.xdgToplevel, xdgToplevelSetMaximized)
+	wlRequest(w.platform.wl.xdgToplevel, xdgToplevelSetMaximized)
 	return nil
 }
 
-func (w *Window) platformShowWindow() {
+func (w *Window) platformShowWindowWayland() {
 	if err := w.createShellObjects(); err != nil {
 		_glfw.errors = append(_glfw.errors, err)
 	}
 }
 
-func (w *Window) platformHideWindow() {
-	if w.platform.xdgToplevel == 0 {
+func (w *Window) platformHideWindowWayland() {
+	if w.platform.wl.xdgToplevel == 0 {
 		return
 	}
 	w.destroyShellObjects()
 	// A commit without a buffer removes the content of the surface.
-	wlRequest(w.platform.surface, wlSurfaceAttach, wlObject(0), wlInt(0), wlInt(0))
-	wlRequest(w.platform.surface, wlSurfaceCommit)
+	wlRequest(w.platform.wl.surface, wlSurfaceAttach, wlObject(0), wlInt(0), wlInt(0))
+	wlRequest(w.platform.wl.surface, wlSurfaceCommit)
 	w.updateFocus()
 }
 
-func (w *Window) platformRequestWindowAttention() {
+func (w *Window) platformRequestWindowAttentionWayland() {
 	// This needs the xdg-activation protocol.
 }
 
-func (w *Window) platformFocusWindow() error {
+func (w *Window) platformFocusWindowWayland() error {
 	// A Wayland client cannot take the focus. Asking for it needs the
 	// xdg-activation protocol.
 	return nil
@@ -675,19 +675,19 @@ func (w *Window) platformFocusWindow() error {
 // fullscreen. The size only matters when it is not the size of the monitor
 // mode, and the compositor can only scale a buffer when there is a viewport.
 func (w *Window) setFullscreenMode(monitor *Monitor, width, height int) {
-	w.platform.modeWidth = 0
-	w.platform.modeHeight = 0
-	if monitor == nil || w.platform.viewport == 0 {
+	w.platform.wl.modeWidth = 0
+	w.platform.wl.modeHeight = 0
+	if monitor == nil || w.platform.wl.viewport == 0 {
 		return
 	}
-	mode := monitor.platform.mode
+	mode := monitor.platform.wl.mode
 	if width > 0 && height > 0 && (width != mode.Width || height != mode.Height) {
-		w.platform.modeWidth = width
-		w.platform.modeHeight = height
+		w.platform.wl.modeWidth = width
+		w.platform.wl.modeHeight = height
 	}
 }
 
-func (w *Window) platformSetWindowMonitor(monitor *Monitor, xpos, ypos, width, height, refreshRate int) error {
+func (w *Window) platformSetWindowMonitorWayland(monitor *Monitor, xpos, ypos, width, height, refreshRate int) error {
 	if w.monitor != nil && w.monitor != monitor && w.monitor.window == w {
 		w.monitor.inputMonitorWindow(nil)
 	}
@@ -696,90 +696,90 @@ func (w *Window) platformSetWindowMonitor(monitor *Monitor, xpos, ypos, width, h
 	if monitor != nil {
 		monitor.inputMonitorWindow(w)
 		w.setFullscreenMode(monitor, width, height)
-		if w.platform.xdgToplevel != 0 {
+		if w.platform.wl.xdgToplevel != 0 {
 			w.updateSizeLimits()
-			wlRequest(w.platform.xdgToplevel, xdgToplevelSetFullscreen, wlObject(monitor.platform.output))
-			if w.platform.fullscreen {
+			wlRequest(w.platform.wl.xdgToplevel, xdgToplevelSetFullscreen, wlObject(monitor.platform.wl.output))
+			if w.platform.wl.fullscreen {
 				// The window is fullscreen already, so no configure event
 				// will apply a new buffer size.
-				w.resizeLogical(w.platform.width, w.platform.height)
+				w.resizeLogical(w.platform.wl.width, w.platform.wl.height)
 			}
 		}
 		return nil
 	}
 
 	w.setFullscreenMode(nil, 0, 0)
-	w.platform.restoreWidth = logicalFromPixels(width, w.platform.scale)
-	w.platform.restoreHeight = logicalFromPixels(height, w.platform.scale)
-	if w.platform.xdgToplevel != 0 {
+	w.platform.wl.restoreWidth = logicalFromPixels(width, w.platform.wl.scale)
+	w.platform.wl.restoreHeight = logicalFromPixels(height, w.platform.wl.scale)
+	if w.platform.wl.xdgToplevel != 0 {
 		// The configure event that answers this request gives the window
 		// its restored size.
-		wlRequest(w.platform.xdgToplevel, xdgToplevelUnsetFullscreen)
+		wlRequest(w.platform.wl.xdgToplevel, xdgToplevelUnsetFullscreen)
 		w.updateSizeLimits()
 	}
-	if !w.platform.sizeMandatory {
-		w.applySize(w.platform.restoreWidth, w.platform.restoreHeight, width, height)
+	if !w.platform.wl.sizeMandatory {
+		w.applySize(w.platform.wl.restoreWidth, w.platform.wl.restoreHeight, width, height)
 	}
 	return nil
 }
 
-func (w *Window) platformWindowFocused() bool {
-	return w.platform.focused
+func (w *Window) platformWindowFocusedWayland() bool {
+	return w.platform.wl.focused
 }
 
-func (w *Window) platformWindowIconified() bool {
-	return w.platform.iconified
+func (w *Window) platformWindowIconifiedWayland() bool {
+	return w.platform.wl.iconified
 }
 
-func (w *Window) platformWindowVisible() bool {
-	return w.platform.visible.Load()
+func (w *Window) platformWindowVisibleWayland() bool {
+	return w.platform.wl.visible.Load()
 }
 
-func (w *Window) platformWindowMaximized() bool {
-	return w.platform.maximized
+func (w *Window) platformWindowMaximizedWayland() bool {
+	return w.platform.wl.maximized
 }
 
-func (w *Window) platformWindowHovered() (bool, error) {
-	return w.platform.hovered, nil
+func (w *Window) platformWindowHoveredWayland() (bool, error) {
+	return w.platform.wl.hovered, nil
 }
 
-func (w *Window) platformFramebufferTransparent() bool {
-	return w.platform.transparent
+func (w *Window) platformFramebufferTransparentWayland() bool {
+	return w.platform.wl.transparent
 }
 
-func (w *Window) platformSetWindowResizable(enabled bool) error {
+func (w *Window) platformSetWindowResizableWayland(enabled bool) error {
 	w.updateSizeLimits()
 	return nil
 }
 
-func (w *Window) platformSetWindowDecorated(enabled bool) error {
+func (w *Window) platformSetWindowDecoratedWayland(enabled bool) error {
 	// The platform draws no decorations yet.
 	return nil
 }
 
-func (w *Window) platformSetWindowFloating(enabled bool) error {
+func (w *Window) platformSetWindowFloatingWayland(enabled bool) error {
 	// A Wayland client cannot keep its window above the others.
 	return nil
 }
 
-func (w *Window) platformSetWindowMousePassthrough(enabled bool) error {
+func (w *Window) platformSetWindowMousePassthroughWayland(enabled bool) error {
 	// This needs an empty input region on the surface.
 	return nil
 }
 
-func (w *Window) platformGetWindowOpacity() (float32, error) {
+func (w *Window) platformGetWindowOpacityWayland() (float32, error) {
 	return 1, nil
 }
 
-func (w *Window) platformSetWindowOpacity(opacity float32) error {
+func (w *Window) platformSetWindowOpacityWayland(opacity float32) error {
 	return nil
 }
 
-func (w *Window) platformSetRawMouseMotion(enabled bool) error {
+func (w *Window) platformSetRawMouseMotionWayland(enabled bool) error {
 	return nil
 }
 
-func platformRawMouseMotionSupported() bool {
+func platformRawMouseMotionSupportedWayland() bool {
 	// Raw motion needs the relative-pointer protocol.
 	return false
 }
@@ -788,7 +788,7 @@ func platformRawMouseMotionSupported() bool {
 // events for at most the given number of milliseconds, or without a limit
 // when the timeout is negative.
 func handleEvents(timeout int) error {
-	wl := &_glfw.platformWindow
+	wl := &_glfw.platformWindow.wl
 
 	// The other threads of the process may read the display too, as the
 	// EGL library does when it swaps buffers. wl_display_prepare_read
@@ -866,21 +866,21 @@ func connectionLost() error {
 	return nil
 }
 
-func platformPollEvents() error {
+func platformPollEventsWayland() error {
 	return handleEvents(0)
 }
 
-func platformWaitEvents() error {
+func platformWaitEventsWayland() error {
 	return handleEvents(-1)
 }
 
-func platformWaitEventsTimeout(timeout float64) error {
+func platformWaitEventsTimeoutWayland(timeout float64) error {
 	return handleEvents(int(math.Ceil(timeout * 1000)))
 }
 
-func platformPostEmptyEvent() error {
+func platformPostEmptyEventWayland() error {
 	for {
-		_, err := unix.Write(_glfw.platformWindow.emptyEventPipe[1], []byte{0})
+		_, err := unix.Write(_glfw.platformWindow.wl.emptyEventPipe[1], []byte{0})
 		if errors.Is(err, unix.EINTR) {
 			continue
 		}
@@ -889,16 +889,16 @@ func platformPostEmptyEvent() error {
 	}
 }
 
-func (w *Window) platformGetCursorPos() (xpos, ypos float64, err error) {
-	return w.platform.cursorPosX, w.platform.cursorPosY, nil
+func (w *Window) platformGetCursorPosWayland() (xpos, ypos float64, err error) {
+	return w.platform.wl.cursorPosX, w.platform.wl.cursorPosY, nil
 }
 
-func (w *Window) platformSetCursorPos(xpos, ypos float64) error {
+func (w *Window) platformSetCursorPosWayland(xpos, ypos float64) error {
 	// A Wayland client cannot move the pointer.
 	return nil
 }
 
-func (w *Window) platformSetCursorMode(mode int) error {
+func (w *Window) platformSetCursorModeWayland(mode int) error {
 	// The hidden mode works. The disabled mode also hides the cursor, but
 	// it does not lock the pointer, which needs the pointer-constraints and
 	// relative-pointer protocols.
@@ -906,20 +906,20 @@ func (w *Window) platformSetCursorMode(mode int) error {
 	return nil
 }
 
-func platformGetScancodeName(scancode int) (string, error) {
+func platformGetScancodeNameWayland(scancode int) (string, error) {
 	if scancode < 0 || scancode > 0xff {
 		return "", fmt.Errorf("glfw: wayland: invalid scancode %d: %w", scancode, InvalidValue)
 	}
-	if translateKey(scancode) == KeyUnknown {
+	if translateKeyWayland(scancode) == KeyUnknown {
 		return "", nil
 	}
 	return scancodeName(scancode), nil
 }
 
-func platformGetKeyScancode(key Key) int {
+func platformGetKeyScancodeWayland(key Key) int {
 	// A scancode on Wayland is a Linux key code, which names a physical
 	// key. It is the same in every keymap, so the table is enough.
-	return _glfw.platformWindow.scancodes[key]
+	return _glfw.platformWindow.wl.scancodes[key]
 }
 
 // Shapes of the cursor-shape protocol.
@@ -936,46 +936,46 @@ const (
 	wlCursorShapeAllScroll  = 32
 )
 
-func (c *Cursor) platformCreateCursor(img *image.NRGBA, xhot, yhot int) error {
+func (c *Cursor) platformCreateCursorWayland(img *image.NRGBA, xhot, yhot int) error {
 	// A cursor from an image needs a wl_shm buffer. Such a cursor shows the
 	// default shape for now.
-	c.platform.shape = wlCursorShapeDefault
+	c.platform.wl.shape = wlCursorShapeDefault
 	return nil
 }
 
-func (c *Cursor) platformCreateStandardCursor(shape StandardCursor) error {
+func (c *Cursor) platformCreateStandardCursorWayland(shape StandardCursor) error {
 	switch shape {
 	case ArrowCursor:
-		c.platform.shape = wlCursorShapeDefault
+		c.platform.wl.shape = wlCursorShapeDefault
 	case IBeamCursor:
-		c.platform.shape = wlCursorShapeText
+		c.platform.wl.shape = wlCursorShapeText
 	case CrosshairCursor:
-		c.platform.shape = wlCursorShapeCrosshair
+		c.platform.wl.shape = wlCursorShapeCrosshair
 	case HandCursor:
-		c.platform.shape = wlCursorShapePointer
+		c.platform.wl.shape = wlCursorShapePointer
 	case HResizeCursor:
-		c.platform.shape = wlCursorShapeEWResize
+		c.platform.wl.shape = wlCursorShapeEWResize
 	case VResizeCursor:
-		c.platform.shape = wlCursorShapeNSResize
+		c.platform.wl.shape = wlCursorShapeNSResize
 	case ResizeNWSECursor:
-		c.platform.shape = wlCursorShapeNWSEResize
+		c.platform.wl.shape = wlCursorShapeNWSEResize
 	case ResizeNESWCursor:
-		c.platform.shape = wlCursorShapeNESWResize
+		c.platform.wl.shape = wlCursorShapeNESWResize
 	case ResizeAllCursor:
-		c.platform.shape = wlCursorShapeAllScroll
+		c.platform.wl.shape = wlCursorShapeAllScroll
 	case NotAllowedCursor:
-		c.platform.shape = wlCursorShapeNotAllowed
+		c.platform.wl.shape = wlCursorShapeNotAllowed
 	default:
 		return fmt.Errorf("glfw: wayland: invalid standard cursor 0x%08X: %w", shape, InvalidEnum)
 	}
 	return nil
 }
 
-func (c *Cursor) platformDestroyCursor() error {
+func (c *Cursor) platformDestroyCursorWayland() error {
 	return nil
 }
 
-func (w *Window) platformSetCursor(cursor *Cursor) error {
+func (w *Window) platformSetCursorWayland(cursor *Cursor) error {
 	w.applyCursor()
 	return nil
 }
@@ -985,12 +985,12 @@ func (w *Window) platformSetCursor(cursor *Cursor) error {
 // wl_data_device.
 var clipboardString string
 
-func platformSetClipboardString(str string) error {
+func platformSetClipboardStringWayland(str string) error {
 	clipboardString = str
 	return nil
 }
 
-func platformGetClipboardString() (string, error) {
+func platformGetClipboardStringWayland() (string, error) {
 	return clipboardString, nil
 }
 
@@ -1003,14 +1003,10 @@ const (
 	_EGL_PRESENT_OPAQUE_EXT   = 0x31df
 )
 
-// eglConfigsNeedVisuals reports whether an EGLConfig is only usable when it
-// has a native visual. Wayland has no visuals, and some drivers report none.
-const eglConfigsNeedVisuals = false
-
-// getEGLNativeDisplay returns the EGLDisplay of the Wayland display.
-func getEGLNativeDisplay() uintptr {
+// getEGLNativeDisplayWayland returns the EGLDisplay of the Wayland display.
+func getEGLNativeDisplayWayland() uintptr {
 	egl := &_glfw.platformContext.egl
-	display := _glfw.platformWindow.display
+	display := _glfw.platformWindow.wl.display
 
 	// eglGetPlatformDisplay names the window system, while eglGetDisplay
 	// has to guess it from the pointer.
@@ -1024,21 +1020,22 @@ func getEGLNativeDisplay() uintptr {
 	return egl.GetDisplay(display)
 }
 
-// eglNativeWindow returns the wl_egl_window that the EGL surface is created
-// on.
-func (w *Window) eglNativeWindow() uintptr {
-	return w.platform.eglWindow
+// getEGLNativeWindowWayland returns the wl_egl_window that the EGL surface
+// is created on.
+func getEGLNativeWindowWayland(w *Window) uintptr {
+	return w.platform.wl.eglWindow
 }
 
-// isEGLConfigTransparent reports whether the EGLConfig supports framebuffer
-// transparency. On Wayland every buffer with an alpha channel is blended.
-func isEGLConfigTransparent(config uintptr, visualID int32) bool {
+// isEGLConfigTransparentWayland reports whether the EGLConfig supports
+// framebuffer transparency. On Wayland every buffer with an alpha channel is
+// blended.
+func isEGLConfigTransparentWayland(config uintptr, visualID int32) bool {
 	return getEGLConfigAttrib(config, _EGL_ALPHA_SIZE) > 0
 }
 
-// appendEGLPlatformSurfaceAttribs appends the window surface attributes that
+// appendEGLSurfaceAttribsWayland appends the window surface attributes that
 // only this platform needs.
-func appendEGLPlatformSurfaceAttribs(attribs []int32, fbconfig *fbconfig) []int32 {
+func appendEGLSurfaceAttribsWayland(attribs []int32, fbconfig *fbconfig) []int32 {
 	// An EGLConfig with alpha bits gives buffers with an alpha channel. This
 	// attribute tells the compositor to ignore the channel, so that it does
 	// not blend an opaque window.
@@ -1046,10 +1043,4 @@ func appendEGLPlatformSurfaceAttribs(attribs []int32, fbconfig *fbconfig) []int3
 		attribs = append(attribs, _EGL_PRESENT_OPAQUE_EXT, 1)
 	}
 	return attribs
-}
-
-// signalFrameSyncCounter is called after each buffer swap. Wayland
-// synchronizes a resize with the commit of the buffer, so there is nothing
-// to do.
-func (w *Window) signalFrameSyncCounter() {
 }
