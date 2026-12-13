@@ -21,6 +21,7 @@ const (
 	ARRAY_BUFFER               = 0x8892
 	BLEND                      = 0x0BE2
 	CLAMP_TO_EDGE              = 0x812F
+	COLOR                      = 0x1800
 	COLOR_ATTACHMENT0          = 0x8CE0
 	COMPLETION_STATUS_KHR      = 0x91B1
 	CONDITION_SATISFIED        = 0x911C

@@ -148,6 +148,31 @@ func (g *gameForUI) ClearScreen(opaque bool) {
 	g.screen.image.Fill(0, 0, 0, a, g.screen.adjustedBounds())
 }
 
+// DrawScreen lets the game draw into the screen instead of the offscreen, when that is possible
+// in this frame. It reports whether it did. See [RunGameOptions.DirectScreenRendering].
+func (g *gameForUI) DrawScreen() (bool, error) {
+	if g.screen == nil || g.offscreen == nil {
+		return false, nil
+	}
+	if g.screen.Bounds() != g.offscreen.Bounds() {
+		return false, nil
+	}
+	// A final screen drawer needs the offscreen as its source.
+	if _, ok := g.game.(FinalScreenDrawer); ok {
+		return false, nil
+	}
+	// A screenshot reads the offscreen.
+	if g.imageDumper.toTakeScreenshot {
+		return false, nil
+	}
+	g.game.Draw(g.screen)
+	if !g.screen.isDisposed() {
+		// Apply the pending pixel writes, so that the ui package detects the modification by Draw.
+		g.screen.image.writeBackPixelsIfNeeded()
+	}
+	return true, nil
+}
+
 func (g *gameForUI) DrawFinalScreen(scale, offsetX, offsetY float64) {
 	var geoM GeoM
 	geoM.Scale(scale, scale)

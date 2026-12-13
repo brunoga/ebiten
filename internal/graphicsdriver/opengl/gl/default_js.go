@@ -32,6 +32,7 @@ type defaultContext struct {
 	fnBufferData              js.Value
 	fnBufferSubData           js.Value
 	fnCheckFramebufferStatus  js.Value
+	fnClearBufferfv           js.Value
 	fnClientWaitSync          js.Value
 	fnCompileShader           js.Value
 	fnCreateBuffer            js.Value
@@ -156,6 +157,7 @@ func NewDefaultContext(v js.Value) (Context, error) {
 		fnBufferData:              v.Get("bufferData").Call("bind", v),
 		fnBufferSubData:           v.Get("bufferSubData").Call("bind", v),
 		fnCheckFramebufferStatus:  v.Get("checkFramebufferStatus").Call("bind", v),
+		fnClearBufferfv:           v.Get("clearBufferfv").Call("bind", v),
 		fnClientWaitSync:          v.Get("clientWaitSync").Call("bind", v),
 		fnCompileShader:           v.Get("compileShader").Call("bind", v),
 		fnCreateBuffer:            v.Get("createBuffer").Call("bind", v),
@@ -280,6 +282,11 @@ func (c *defaultContext) BufferSubData(target uint32, offset int, data []byte) {
 
 func (c *defaultContext) CheckFramebufferStatus(target uint32) uint32 {
 	return uint32(c.fnCheckFramebufferStatus.Invoke(target).Int())
+}
+
+func (c *defaultContext) ClearBufferfv(buffer uint32, drawbuffer int32, value []float32) {
+	arr := tmpFloat32ArrayFromFloat32Slice(len(value), value)
+	c.fnClearBufferfv.Invoke(buffer, drawbuffer, arr, 0)
 }
 
 func (c *defaultContext) ClientWaitSync(sync uintptr, flags uint32, timeout uint64) uint32 {

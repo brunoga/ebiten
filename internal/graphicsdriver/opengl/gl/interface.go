@@ -39,6 +39,7 @@ type Context interface {
 	BufferInit(target uint32, size int, usage uint32)
 	BufferSubData(target uint32, offset int, data []byte)
 	CheckFramebufferStatus(target uint32) uint32
+	ClearBufferfv(buffer uint32, drawbuffer int32, value []float32)
 	ClientWaitSync(sync uintptr, flags uint32, timeout uint64) uint32
 	CompileShader(shader uint32)
 	CreateBuffer() uint32

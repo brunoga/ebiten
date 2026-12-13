@@ -106,6 +106,13 @@ package gl
 //   return ((fn)(fnptr))(target);
 // }
 //
+// #cgo noescape glowClearBufferfv
+// #cgo nocallback glowClearBufferfv
+// static void glowClearBufferfv(uintptr_t fnptr, GLenum buffer, GLint drawbuffer, const GLfloat* value) {
+//   typedef void (*fn)(GLenum buffer, GLint drawbuffer, const GLfloat* value);
+//   ((fn)(fnptr))(buffer, drawbuffer, value);
+// }
+//
 // #cgo noescape glowClientWaitSync
 // #cgo nocallback glowClientWaitSync
 // static GLenum glowClientWaitSync(uintptr_t fnptr, GLsync sync, GLbitfield flags, GLuint64 timeout) {
@@ -517,6 +524,7 @@ type defaultContext struct {
 	gpBufferData              C.uintptr_t
 	gpBufferSubData           C.uintptr_t
 	gpCheckFramebufferStatus  C.uintptr_t
+	gpClearBufferfv           C.uintptr_t
 	gpClientWaitSync          C.uintptr_t
 	gpCompileShader           C.uintptr_t
 	gpCreateProgram           C.uintptr_t
@@ -646,6 +654,11 @@ func (c *defaultContext) BufferSubData(target uint32, offset int, data []byte) {
 func (c *defaultContext) CheckFramebufferStatus(target uint32) uint32 {
 	ret := C.glowCheckFramebufferStatus(c.gpCheckFramebufferStatus, C.GLenum(target))
 	return uint32(ret)
+}
+
+func (c *defaultContext) ClearBufferfv(buffer uint32, drawbuffer int32, value []float32) {
+	C.glowClearBufferfv(c.gpClearBufferfv, C.GLenum(buffer), C.GLint(drawbuffer), (*C.GLfloat)(unsafe.Pointer(&value[0])))
+	runtime.KeepAlive(value)
 }
 
 func (c *defaultContext) ClientWaitSync(sync uintptr, flags uint32, timeout uint64) uint32 {
@@ -961,6 +974,7 @@ func (c *defaultContext) LoadFunctions() error {
 	c.gpBufferData = C.uintptr_t(g.get("glBufferData"))
 	c.gpBufferSubData = C.uintptr_t(g.get("glBufferSubData"))
 	c.gpCheckFramebufferStatus = C.uintptr_t(g.get("glCheckFramebufferStatus"))
+	c.gpClearBufferfv = C.uintptr_t(g.get("glClearBufferfv"))
 	c.gpClientWaitSync = C.uintptr_t(g.get("glClientWaitSync"))
 	c.gpCompileShader = C.uintptr_t(g.get("glCompileShader"))
 	c.gpCreateProgram = C.uintptr_t(g.get("glCreateProgram"))

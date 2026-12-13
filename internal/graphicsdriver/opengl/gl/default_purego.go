@@ -37,6 +37,7 @@ type defaultContext struct {
 	gpBufferData              uintptr
 	gpBufferSubData           uintptr
 	gpCheckFramebufferStatus  uintptr
+	gpClearBufferfv           uintptr
 	gpClientWaitSync          uintptr
 	gpCompileShader           uintptr
 	gpCreateProgram           uintptr
@@ -219,6 +220,13 @@ func (c *defaultContext) BufferSubData(target uint32, offset int, data []byte) {
 func (c *defaultContext) CheckFramebufferStatus(target uint32) uint32 {
 	ret, _, _ := c.call(c.gpCheckFramebufferStatus, uintptr(target))
 	return uint32(ret)
+}
+
+func (c *defaultContext) ClearBufferfv(buffer uint32, drawbuffer int32, value []float32) {
+	ptr := &value[0]
+	c.pinner.Pin(ptr)
+	defer c.pinner.Unpin()
+	c.call(c.gpClearBufferfv, uintptr(buffer), uintptr(drawbuffer), uintptr(unsafe.Pointer(ptr)))
 }
 
 func (c *defaultContext) ClientWaitSync(sync uintptr, flags uint32, timeout uint64) uint32 {
@@ -602,6 +610,7 @@ func (c *defaultContext) LoadFunctions() error {
 	c.gpBufferData = g.get("glBufferData")
 	c.gpBufferSubData = g.get("glBufferSubData")
 	c.gpCheckFramebufferStatus = g.get("glCheckFramebufferStatus")
+	c.gpClearBufferfv = g.get("glClearBufferfv")
 	c.gpClientWaitSync = g.get("glClientWaitSync")
 	c.gpCompileShader = g.get("glCompileShader")
 	c.gpCreateProgram = g.get("glCreateProgram")

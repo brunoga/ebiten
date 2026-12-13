@@ -126,6 +126,14 @@ func (d *DebugContext) CheckFramebufferStatus(arg0 uint32) uint32 {
 	return out0
 }
 
+func (d *DebugContext) ClearBufferfv(arg0 uint32, arg1 int32, arg2 []float32) {
+	d.Context.ClearBufferfv(arg0, arg1, arg2)
+	fmt.Fprintln(os.Stderr, "ClearBufferfv")
+	if e := d.Context.GetError(); e != NO_ERROR {
+		panic(fmt.Sprintf("gl: GetError() returned %d at ClearBufferfv", e))
+	}
+}
+
 func (d *DebugContext) ClientWaitSync(arg0 uintptr, arg1 uint32, arg2 uint64) uint32 {
 	out0 := d.Context.ClientWaitSync(arg0, arg1, arg2)
 	fmt.Fprintln(os.Stderr, "ClientWaitSync")
