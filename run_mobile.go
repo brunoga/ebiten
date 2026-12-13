@@ -31,5 +31,6 @@ func RunGameWithoutMainLoop(game Game, options *RunGameOptions) {
 	isRunGameStarted_.Store(true)
 
 	op := toUIRunOptions(options)
+	ui.Get().SetDirectScreenRendering(options != nil && options.DirectScreenRendering)
 	ui.Get().RunWithoutMainLoop(newGameForUI(game, op.ScreenTransparent), op)
 }
