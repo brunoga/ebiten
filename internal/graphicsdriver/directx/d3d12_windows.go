@@ -1712,6 +1712,22 @@ type _ID3D12GraphicsCommandList_Vtbl struct {
 	ExecuteIndirect                    uintptr
 }
 
+func (i *_ID3D12GraphicsCommandList) ClearRenderTargetView(pRenderTargetView _D3D12_CPU_DESCRIPTOR_HANDLE, colorRGBA [4]float32, rects []_D3D12_RECT) {
+	if microsoftgdk.IsXbox() {
+		_ID3D12GraphicsCommandList_ClearRenderTargetView(i, pRenderTargetView, colorRGBA, rects)
+	} else {
+		var pRects *_D3D12_RECT
+		if len(rects) > 0 {
+			pRects = &rects[0]
+		}
+		_, _, _ = syscall.Syscall6(i.vtbl.ClearRenderTargetView, 5, uintptr(unsafe.Pointer(i)),
+			pRenderTargetView.ptr, uintptr(unsafe.Pointer(&colorRGBA[0])), uintptr(len(rects)), uintptr(unsafe.Pointer(pRects)),
+			0)
+	}
+	runtime.KeepAlive(pRenderTargetView)
+	runtime.KeepAlive(rects)
+}
+
 func (i *_ID3D12GraphicsCommandList) Close() error {
 	var r uintptr
 	if microsoftgdk.IsXbox() {

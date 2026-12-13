@@ -17,6 +17,7 @@ package directx
 import (
 	"fmt"
 	"image"
+	"sync/atomic"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -146,6 +147,11 @@ type blendStateKey struct {
 
 type graphics11 struct {
 	graphicsInfra *graphicsInfra
+
+	// screenClear tells whether the next drawing into the screen starts with a clear.
+	// It is set from the game's goroutine and read where the commands are executed.
+	screenClear      atomic.Int32
+	screenClearColor [4]float32
 
 	featureLevel _D3D_FEATURE_LEVEL
 
@@ -489,6 +495,16 @@ func (g *graphics11) SetVsyncEnabled(enabled bool) {
 	g.vsyncEnabled = enabled
 }
 
+// ClearScreenBeforeNextDraw makes the next drawing into the screen start with a clear,
+// to opaque black or to transparent black.
+func (g *graphics11) ClearScreenBeforeNextDraw(opaque bool) {
+	if opaque {
+		g.screenClear.Store(screenClearOpaque)
+		return
+	}
+	g.screenClear.Store(screenClearTransparent)
+}
+
 func (g *graphics11) NeedsClearingScreen() bool {
 	// TODO: Confirm this is really true.
 	return true
@@ -570,6 +586,15 @@ func (g *graphics11) DrawTriangles(dstID graphicsdriver.ImageID, srcIDs [graphic
 
 	if err := dst.setAsRenderTarget(); err != nil {
 		return err
+	}
+	if dst.screen {
+		if c := g.screenClear.Swap(screenClearNone); c != screenClearNone {
+			g.screenClearColor = [4]float32{}
+			if c == screenClearOpaque {
+				g.screenClearColor[3] = 1
+			}
+			g.deviceContext.ClearRenderTargetView(dst.renderTargetView, &g.screenClearColor)
+		}
 	}
 
 	// Set the shader parameters.
