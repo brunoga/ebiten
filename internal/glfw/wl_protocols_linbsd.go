@@ -44,6 +44,7 @@ const (
 
 	wlSurfaceDestroy         = 0
 	wlSurfaceAttach          = 1
+	wlSurfaceDamage          = 2
 	wlSurfaceFrame           = 3
 	wlSurfaceSetOpaqueRegion = 4
 	wlSurfaceCommit          = 6
@@ -88,8 +89,11 @@ const (
 	wlDataDeviceSetSelection = 1
 	wlDataDeviceRelease      = 2
 
-	wlDataOfferReceive = 1
-	wlDataOfferDestroy = 2
+	wlDataOfferAccept     = 0
+	wlDataOfferReceive    = 1
+	wlDataOfferDestroy    = 2
+	wlDataOfferFinish     = 3
+	wlDataOfferSetActions = 4
 )
 
 // Request opcodes of the protocol extensions.
@@ -147,7 +151,31 @@ const (
 
 	wpSinglePixelBufferManagerDestroy       = 0
 	wpSinglePixelBufferManagerCreateU32RGBA = 1
+
+	zwpPointerConstraintsDestroy     = 0
+	zwpPointerConstraintsLockPointer = 1
+
+	zwpLockedPointerDestroy = 0
+
+	zwpRelativePointerManagerDestroy            = 0
+	zwpRelativePointerManagerGetRelativePointer = 1
+
+	zwpRelativePointerDestroy = 0
+
+	zwpTextInputManagerDestroy      = 0
+	zwpTextInputManagerGetTextInput = 1
+
+	zwpTextInputDestroy            = 0
+	zwpTextInputEnable             = 1
+	zwpTextInputDisable            = 2
+	zwpTextInputSetCursorRectangle = 6
+	zwpTextInputCommit             = 7
 )
+
+// zwpPointerConstraintsLifetimePersistent asks for a pointer lock that the
+// compositor takes away while the window has no focus and gives back when
+// the focus returns.
+const zwpPointerConstraintsLifetimePersistent = 2
 
 // States in the array of the xdg_toplevel configure event.
 const (
@@ -196,28 +224,38 @@ const (
 	wlDataDeviceManagerMaxVersion   = 3
 	wlShmMaxVersion                 = 1
 	zxdgDecorationManagerMaxVersion = 1
+	zwpPointerConstraintsMaxVersion = 1
+	zwpTextInputManagerMaxVersion   = 1
+	zwpRelativePointerMaxVersion    = 1
 	wpSinglePixelBufferMaxVersion   = 1
 )
 
 // The interfaces of the protocol extensions. initWaylandProtocols fills them.
 var (
-	xdgWmBaseInterface                = new(wlInterface)
-	xdgPositionerInterface            = new(wlInterface)
-	xdgSurfaceInterface               = new(wlInterface)
-	xdgToplevelInterface              = new(wlInterface)
-	xdgPopupInterface                 = new(wlInterface)
-	wpViewporterInterface             = new(wlInterface)
-	wpViewportInterface               = new(wlInterface)
-	wpFractionalScaleManagerInterface = new(wlInterface)
-	wpFractionalScaleInterface        = new(wlInterface)
-	zxdgOutputManagerInterface        = new(wlInterface)
-	zxdgOutputInterface               = new(wlInterface)
-	wpCursorShapeManagerInterface     = new(wlInterface)
-	wpCursorShapeDeviceInterface      = new(wlInterface)
-	zwpTabletToolInterface            = new(wlInterface)
-	zxdgDecorationManagerInterface    = new(wlInterface)
-	zxdgToplevelDecorationInterface   = new(wlInterface)
-	wpSinglePixelBufferInterface      = new(wlInterface)
+	xdgWmBaseInterface                 = new(wlInterface)
+	xdgPositionerInterface             = new(wlInterface)
+	xdgSurfaceInterface                = new(wlInterface)
+	xdgToplevelInterface               = new(wlInterface)
+	xdgPopupInterface                  = new(wlInterface)
+	wpViewporterInterface              = new(wlInterface)
+	wpViewportInterface                = new(wlInterface)
+	wpFractionalScaleManagerInterface  = new(wlInterface)
+	wpFractionalScaleInterface         = new(wlInterface)
+	zxdgOutputManagerInterface         = new(wlInterface)
+	zxdgOutputInterface                = new(wlInterface)
+	wpCursorShapeManagerInterface      = new(wlInterface)
+	wpCursorShapeDeviceInterface       = new(wlInterface)
+	zwpTabletToolInterface             = new(wlInterface)
+	zxdgDecorationManagerInterface     = new(wlInterface)
+	zxdgToplevelDecorationInterface    = new(wlInterface)
+	wpSinglePixelBufferInterface       = new(wlInterface)
+	zwpPointerConstraintsInterface     = new(wlInterface)
+	zwpLockedPointerInterface          = new(wlInterface)
+	zwpConfinedPointerInterface        = new(wlInterface)
+	zwpRelativePointerManagerInterface = new(wlInterface)
+	zwpRelativePointerInterface        = new(wlInterface)
+	zwpTextInputManagerInterface       = new(wlInterface)
+	zwpTextInputInterface              = new(wlInterface)
 )
 
 // wlProtocolMemory refers to all the memory that the interfaces above point
@@ -446,4 +484,70 @@ func initWaylandProtocols() {
 			{"create_u32_rgba_buffer", "nuuuu", []uintptr{wlBufferInterface, 0, 0, 0, 0}},
 		},
 		nil)
+
+	// pointer-constraints, from
+	// unstable/pointer-constraints/pointer-constraints-unstable-v1.xml. The
+	// platform never confines the pointer, so the interface of a confined
+	// pointer only has to exist.
+	zwpConfinedPointerInterface.define("zwp_confined_pointer_v1", 1, nil, nil)
+	zwpPointerConstraintsInterface.define("zwp_pointer_constraints_v1", 1,
+		[]wlMessageSpec{
+			{"destroy", "", nil},
+			{"lock_pointer", "noo?ou", []uintptr{zwpLockedPointerInterface.addr(), wlSurfaceInterface, wlPointerInterface, wlRegionInterface, 0}},
+			{"confine_pointer", "noo?ou", []uintptr{zwpConfinedPointerInterface.addr(), wlSurfaceInterface, wlPointerInterface, wlRegionInterface, 0}},
+		},
+		nil)
+	zwpLockedPointerInterface.define("zwp_locked_pointer_v1", 1,
+		[]wlMessageSpec{
+			{"destroy", "", nil},
+			{"set_cursor_position_hint", "ff", nil},
+			{"set_region", "?o", []uintptr{wlRegionInterface}},
+		},
+		[]wlMessageSpec{
+			{"locked", "", nil},
+			{"unlocked", "", nil},
+		})
+
+	// relative-pointer, from
+	// unstable/relative-pointer/relative-pointer-unstable-v1.xml.
+	zwpRelativePointerManagerInterface.define("zwp_relative_pointer_manager_v1", 1,
+		[]wlMessageSpec{
+			{"destroy", "", nil},
+			{"get_relative_pointer", "no", []uintptr{zwpRelativePointerInterface.addr(), wlPointerInterface}},
+		},
+		nil)
+	zwpRelativePointerInterface.define("zwp_relative_pointer_v1", 1,
+		[]wlMessageSpec{
+			{"destroy", "", nil},
+		},
+		[]wlMessageSpec{
+			{"relative_motion", "uuffff", nil},
+		})
+
+	// text-input, from unstable/text-input/text-input-unstable-v3.xml.
+	zwpTextInputManagerInterface.define("zwp_text_input_manager_v3", 1,
+		[]wlMessageSpec{
+			{"destroy", "", nil},
+			{"get_text_input", "no", []uintptr{zwpTextInputInterface.addr(), wlSeatInterface}},
+		},
+		nil)
+	zwpTextInputInterface.define("zwp_text_input_v3", 1,
+		[]wlMessageSpec{
+			{"destroy", "", nil},
+			{"enable", "", nil},
+			{"disable", "", nil},
+			{"set_surrounding_text", "sii", nil},
+			{"set_text_change_cause", "u", nil},
+			{"set_content_type", "uu", nil},
+			{"set_cursor_rectangle", "iiii", nil},
+			{"commit", "", nil},
+		},
+		[]wlMessageSpec{
+			{"enter", "o", []uintptr{wlSurfaceInterface}},
+			{"leave", "o", []uintptr{wlSurfaceInterface}},
+			{"preedit_string", "?sii", nil},
+			{"commit_string", "?s", nil},
+			{"delete_surrounding_text", "uu", nil},
+			{"done", "u", nil},
+		})
 }

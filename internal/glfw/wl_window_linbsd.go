@@ -1,16 +1,6 @@
-// Copyright 2026 The Ebitengine Authors
-//
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-//
-//     http://www.apache.org/licenses/LICENSE-2.0
-//
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2014 Jonas Ådahl <jadahl@gmail.com>
+// SPDX-FileCopyrightText: 2026 The Ebitengine Authors
 
 //go:build freebsd || linux || netbsd
 
@@ -19,13 +9,49 @@ package glfw
 import (
 	"errors"
 	"fmt"
-	"image"
 	"math"
 	"time"
 
 	"github.com/ebitengine/purego"
 	"golang.org/x/sys/unix"
 )
+
+// This file is the window part of the Wayland platform, after wl_window.c of
+// GLFW 3.4.
+//
+// Some functions of the platform do nothing on Wayland, because the
+// protocols give a client no way to do what they ask, or because the
+// platform does not do it yet. This is the complete list.
+//
+// A Wayland client cannot do these:
+//
+//   - platformSetWindowPosWayland and platformGetWindowPosWayland: a client
+//     cannot place or find its window. The platform keeps a position on the
+//     monitor of the window. See wl_monitor_linbsd.go.
+//   - platformSetCursorPosWayland: a client cannot move the pointer.
+//   - platformSetWindowFloatingWayland: a client cannot keep its window
+//     above the others.
+//   - platformGetWindowOpacityWayland and platformSetWindowOpacityWayland:
+//     there is no opacity of a whole window. The opacity is always 1.
+//   - platformRestoreWindowWayland for a minimized window: only the user can
+//     bring it back. A maximized window is restored.
+//   - platformWindowIconifiedWayland: the compositor does not say whether a
+//     window is minimized. The answer follows the requests of the program.
+//   - platformSetWindowIconWayland: the icon comes from the desktop entry
+//     that matches the app ID.
+//
+// The platform does not do these yet:
+//
+//   - platformFocusWindowWayland and platformRequestWindowAttentionWayland,
+//     which need the xdg-activation protocol.
+//   - platformSetWindowMousePassthroughWayland, which needs an empty input
+//     region.
+//   - platformSetWindowAspectRatioWayland, which the platform would have to
+//     apply to each size from the compositor.
+//   - platformGetWindowFrameSizeWayland for decorations that the compositor
+//     or libdecor draws, whose sizes are not known. It is exact for the
+//     plain decorations.
+//   - platformAppendVideoModesWayland lists the current mode only.
 
 // pixelsFromLogical converts a logical length to buffer pixels. The
 // fractional-scale protocol requires rounding half away from zero.
@@ -171,33 +197,6 @@ func (w *Window) inputPointerPos(sx, sy int32) {
 	w.platform.wl.cursorPosX = x
 	w.platform.wl.cursorPosY = y
 	w.inputCursorPos(x, y)
-}
-
-// applyCursor sets the cursor that the compositor shows while the pointer is
-// over the window.
-func (w *Window) applyCursor() {
-	wl := &_glfw.platformWindow.wl
-	if wl.pointerFocus != w || wl.pointer == 0 {
-		return
-	}
-
-	if w.cursorMode != CursorNormal {
-		// A cursor without a surface is hidden.
-		wlRequest(wl.pointer, wlPointerSetCursor, wlUint(wl.pointerEnterSerial), wlObject(0), wlInt(0), wlInt(0))
-		return
-	}
-
-	if wl.cursorShapeDevice == 0 {
-		// Without the cursor-shape protocol a cursor needs an image from a
-		// cursor theme, which this platform does not load yet. The cursor
-		// keeps the image that it had before it entered the window.
-		return
-	}
-	shape := uint32(wlCursorShapeDefault)
-	if w.cursor != nil && w.cursor.platform.wl.shape != 0 {
-		shape = w.cursor.platform.wl.shape
-	}
-	wlRequest(wl.cursorShapeDevice, wpCursorShapeDeviceSetShape, wlUint(wl.pointerEnterSerial), wlUint(shape))
 }
 
 // wlConfigure is a configuration of a window from the compositor, which
@@ -640,6 +639,13 @@ func (w *Window) platformDestroyWindowWayland() error {
 		wl.keyboardFocus = nil
 		wl.repeat.stop()
 	}
+	if wl.lockedWindow == w {
+		unlockPointer()
+	}
+	if wl.textInput.focus == w {
+		wl.textInput.focus = nil
+		wl.textInput.enabled = false
+	}
 	if w.monitor != nil && w.monitor.window == w {
 		w.monitor.inputMonitorWindow(nil)
 	}
@@ -940,15 +946,6 @@ func (w *Window) platformSetWindowOpacityWayland(opacity float32) error {
 	return nil
 }
 
-func (w *Window) platformSetRawMouseMotionWayland(enabled bool) error {
-	return nil
-}
-
-func platformRawMouseMotionSupportedWayland() bool {
-	// Raw motion needs the relative-pointer protocol.
-	return false
-}
-
 // sendPendingUnfullscreen sends the requests to leave fullscreen that
 // platformSetWindowMonitorWayland has held back.
 func sendPendingUnfullscreen() {
@@ -987,6 +984,7 @@ func handleEvents(timeout int) error {
 	}
 
 	sendPendingUnfullscreen()
+	updateTextInput()
 
 	// The compositor only answers requests that it has received.
 	wlDisplayFlush(wl.display)
@@ -1091,14 +1089,6 @@ func (w *Window) platformSetCursorPosWayland(xpos, ypos float64) error {
 	return nil
 }
 
-func (w *Window) platformSetCursorModeWayland(mode int) error {
-	// The hidden mode works. The disabled mode also hides the cursor, but
-	// it does not lock the pointer, which needs the pointer-constraints and
-	// relative-pointer protocols.
-	w.applyCursor()
-	return nil
-}
-
 func platformGetScancodeNameWayland(scancode int) (string, error) {
 	if scancode < 0 || scancode > 0xff {
 		return "", fmt.Errorf("glfw: wayland: invalid scancode %d: %w", scancode, InvalidValue)
@@ -1113,64 +1103,6 @@ func platformGetKeyScancodeWayland(key Key) int {
 	// A scancode on Wayland is a Linux key code, which names a physical
 	// key. It is the same in every keymap, so the table is enough.
 	return _glfw.platformWindow.wl.scancodes[key]
-}
-
-// Shapes of the cursor-shape protocol.
-const (
-	wlCursorShapeDefault    = 1
-	wlCursorShapePointer    = 4
-	wlCursorShapeCrosshair  = 8
-	wlCursorShapeText       = 9
-	wlCursorShapeNotAllowed = 15
-	wlCursorShapeEWResize   = 26
-	wlCursorShapeNSResize   = 27
-	wlCursorShapeNESWResize = 28
-	wlCursorShapeNWSEResize = 29
-	wlCursorShapeAllScroll  = 32
-)
-
-func (c *Cursor) platformCreateCursorWayland(img *image.NRGBA, xhot, yhot int) error {
-	// A cursor from an image needs a wl_shm buffer. Such a cursor shows the
-	// default shape for now.
-	c.platform.wl.shape = wlCursorShapeDefault
-	return nil
-}
-
-func (c *Cursor) platformCreateStandardCursorWayland(shape StandardCursor) error {
-	switch shape {
-	case ArrowCursor:
-		c.platform.wl.shape = wlCursorShapeDefault
-	case IBeamCursor:
-		c.platform.wl.shape = wlCursorShapeText
-	case CrosshairCursor:
-		c.platform.wl.shape = wlCursorShapeCrosshair
-	case HandCursor:
-		c.platform.wl.shape = wlCursorShapePointer
-	case HResizeCursor:
-		c.platform.wl.shape = wlCursorShapeEWResize
-	case VResizeCursor:
-		c.platform.wl.shape = wlCursorShapeNSResize
-	case ResizeNWSECursor:
-		c.platform.wl.shape = wlCursorShapeNWSEResize
-	case ResizeNESWCursor:
-		c.platform.wl.shape = wlCursorShapeNESWResize
-	case ResizeAllCursor:
-		c.platform.wl.shape = wlCursorShapeAllScroll
-	case NotAllowedCursor:
-		c.platform.wl.shape = wlCursorShapeNotAllowed
-	default:
-		return fmt.Errorf("glfw: wayland: invalid standard cursor 0x%08X: %w", shape, InvalidEnum)
-	}
-	return nil
-}
-
-func (c *Cursor) platformDestroyCursorWayland() error {
-	return nil
-}
-
-func (w *Window) platformSetCursorWayland(cursor *Cursor) error {
-	w.applyCursor()
-	return nil
 }
 
 // The functions below are the parts of the EGL context code that depend on

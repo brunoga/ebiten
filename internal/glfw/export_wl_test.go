@@ -17,6 +17,7 @@
 package glfw
 
 import (
+	"image"
 	"time"
 	"unsafe"
 
@@ -222,3 +223,68 @@ func (p *TouchPointer) Down(id int32) bool   { return p.t.down(id) }
 func (p *TouchPointer) Tracks(id int32) bool { return p.t.tracks(id) }
 func (p *TouchPointer) Up(id int32) bool     { return p.t.up(id) }
 func (p *TouchPointer) Cancel() bool         { return p.t.cancel() }
+
+// PremultipliedBGRA calls premultipliedBGRA.
+func PremultipliedBGRA(img *image.NRGBA) []byte {
+	return premultipliedBGRA(img)
+}
+
+// CustomCursorGeometry calls customCursorGeometry.
+func CustomCursorGeometry(width, height, hotX, hotY int, scale uint32, viewport bool) (w, h, hx, hy int) {
+	return customCursorGeometry(width, height, hotX, hotY, scale, viewport)
+}
+
+// ThemeCursorSizes connects to the compositor without opening a window,
+// loads the cursor theme of the user and returns the size of the image of
+// each standard cursor, by the name of the shape in the theme. A shape that
+// the theme lacks has the size 0. ok is false when there is no compositor
+// or no cursor theme library.
+func ThemeCursorSizes() (sizes map[string]int, ok bool) {
+	if err := Init(); err != nil {
+		return nil, false
+	}
+	defer func() {
+		_ = Terminate()
+	}()
+	if _platform.id != PlatformWayland {
+		return nil, false
+	}
+
+	t := &_glfw.platformWindow.wl.cursorTheme
+	if t.theme(1) == 0 {
+		return nil, false
+	}
+	sizes = map[string]int{}
+	for shape, names := range wlCursorThemeNames {
+		_, img, found := t.image(shape, 1)
+		if found {
+			sizes[names[0]] = int(img.width)
+		} else {
+			sizes[names[0]] = 0
+		}
+	}
+	return sizes, true
+}
+
+// TextInputPending gives the tests access to textInputPending.
+type TextInputPending struct {
+	p textInputPending
+}
+
+func (t *TextInputPending) SetPreedit(text string, begin, end int32) {
+	t.p.setPreedit(text, begin, end)
+}
+
+func (t *TextInputPending) SetCommit(text string) { t.p.setCommit(text) }
+
+// Done returns the change of the group of events: the final text, and the
+// composition with its selection when the composition has changed.
+func (t *TextInputPending) Done() (commit string, hasCommit bool, preedit string, selectionStart, selectionEnd int, preeditChanged bool) {
+	c := t.p.done()
+	return c.commit, c.hasCommit, c.preedit, c.selectionStart, c.selectionEnd, c.preeditChanged
+}
+
+// FrameTimeout calls frameTimeout.
+func FrameTimeout(refreshRate int) time.Duration {
+	return frameTimeout(refreshRate)
+}

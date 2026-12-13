@@ -1,16 +1,6 @@
-// Copyright 2026 The Ebitengine Authors
-//
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-//
-//     http://www.apache.org/licenses/LICENSE-2.0
-//
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2014 Jonas Ådahl <jadahl@gmail.com>
+// SPDX-FileCopyrightText: 2026 The Ebitengine Authors
 
 //go:build freebsd || linux || netbsd
 
@@ -157,13 +147,21 @@ type wlMonitorState struct {
 	hasLogicalPos               bool
 	logicalX, logicalY          int
 
-	// Whether the shared core knows the monitor.
+	// Whether the shared core knows the monitor, and the state of the
+	// monitor that the shared core was told last.
 	registered bool
+	reported   wlOutputState
 }
 
 type wlCursorState struct {
-	// The shape in the cursor-shape protocol.
+	// The shape in the cursor-shape protocol, for a standard cursor.
 	shape uint32
+
+	// The image of a custom cursor, with its size and its hot spot in
+	// pixels. The buffer is 0 for a standard cursor.
+	buffer        uintptr // wl_buffer
+	width, height int
+	hotX, hotY    int
 }
 
 type wlLibraryState struct {
@@ -188,6 +186,22 @@ type wlLibraryState struct {
 	shm                    uintptr // wl_shm
 	singlePixelManager     uintptr // wp_single_pixel_buffer_manager_v1
 	decorationManager      uintptr // zxdg_decoration_manager_v1
+
+	// The surface that shows a cursor image, and the cursor themes. See
+	// wl_cursor_linbsd.go.
+	cursorSurface  uintptr // wl_surface
+	cursorViewport uintptr // wp_viewport
+	cursorTheme    wlCursorThemes
+
+	// The lock of the pointer for the disabled cursor mode.
+	pointerConstraints     uintptr // zwp_pointer_constraints_v1
+	relativePointerManager uintptr // zwp_relative_pointer_manager_v1
+	lockedPointer          uintptr // zwp_locked_pointer_v1
+	relativePointer        uintptr // zwp_relative_pointer_v1
+	lockedWindow           *Window
+
+	// The input method. See wl_textinput_linbsd.go.
+	textInput wlTextInput
 
 	// The touch point that acts as the pointer. See wl_touch_linbsd.go.
 	touchPointer touchPointer

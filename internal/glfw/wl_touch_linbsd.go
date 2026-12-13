@@ -81,9 +81,17 @@ func touchHandleDown(data, touch uintptr, serial uint32, time uint32, surface ui
 	wl := &_glfw.platformWindow.wl
 	wl.inputSerial = serial
 
-	// A touch on a decoration is not a touch on the window.
+	// A touch on a decoration is not a touch on the window. A touch on the
+	// title area of the plain decorations moves the window, as a press of
+	// the left button does.
 	window := wl.windowsBySurface[surface]
-	if window == nil || !wl.touchPointer.down(id) {
+	if window == nil {
+		if w, edge := decorationFromSurface(surface); w != nil && edge == wlDecorationEdgeTop && w.platform.wl.xdgToplevel != 0 {
+			wlRequest(w.platform.wl.xdgToplevel, xdgToplevelMove, wlObject(wl.seat), wlUint(serial))
+		}
+		return
+	}
+	if !wl.touchPointer.down(id) {
 		return
 	}
 	wl.touchWindow = window
