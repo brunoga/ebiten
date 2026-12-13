@@ -176,6 +176,11 @@ type platformLibraryWindowState struct {
 	// The modifier state from the last wl_keyboard modifiers event.
 	modifiers ModifierKey
 
+	// The keymap of the keyboard, through libxkbcommon.
+	xkb xkbState
+	// The key that repeats while it is held.
+	repeat keyRepeat
+
 	// Linux key code to GLFW key LUT
 	keycodes [256]Key
 	// GLFW key to Linux key code LUT
