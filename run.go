@@ -310,7 +310,10 @@ type RunGameOptions struct {
 	//
 	//   - It is cleared before every frame, whatever [SetScreenClearedEveryFrame] says.
 	//     A game must draw everything in every frame in which it draws anything.
-	//   - A frame in which the game draws nothing is not shown, and the last frame stays on the screen.
+	//   - A frame in which the game draws nothing is not shown on desktops, and the last frame stays
+	//     on the screen. A platform that presents every frame by itself, as Android does, may show
+	//     an old buffer instead, so a game should draw in every frame there, or turn the direct
+	//     rendering off with [SetDirectScreenRendering] while it leaves frames out.
 	//   - It cannot be read and cannot be the source of a drawing. [Image.At], [Image.ReadPixels]
 	//     and drawing from it or from a sub-image of it are not available.
 	//
@@ -513,6 +516,20 @@ func SetFullscreenVideoModeSize(width, height int) {
 // IsFullscreen is concurrent-safe.
 func IsFullscreen() bool {
 	return ui.Get().IsFullscreen()
+}
+
+// SetDirectScreenRendering changes [RunGameOptions.DirectScreenRendering] while the game runs.
+// The change holds from the next frame on.
+//
+// A game needs this when it cannot keep the rules of the direct rendering all the time.
+// For example, a game that leaves frames out to show 30 frames a second counts on the last frame
+// staying on the screen, which the offscreen gives on every platform and the direct rendering
+// does not: a platform that presents every frame by itself, as Android does, shows an old buffer
+// for a frame in which the game drew nothing.
+//
+// SetDirectScreenRendering is concurrent-safe.
+func SetDirectScreenRendering(enabled bool) {
+	ui.Get().SetDirectScreenRendering(enabled)
 }
 
 // SetFullscreen changes the current mode to fullscreen or not on desktops and browsers.
