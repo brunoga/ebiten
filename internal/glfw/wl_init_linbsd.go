@@ -18,6 +18,7 @@ package glfw
 
 import (
 	"fmt"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -25,20 +26,6 @@ import (
 // Button codes from linux/input-event-codes.h.
 const (
 	linuxBtnLeft = 0x110
-)
-
-// Bits of the modifier masks in the wl_keyboard modifiers event. The bits
-// are indexes into the modifier list of the keymap. A keymap could order its
-// modifiers in another way, but every keymap that xkeyboard-config builds
-// starts with the eight core modifiers of X11 in this order. Reading the
-// keymap with libxkbcommon would remove the assumption.
-const (
-	wlModShift   = 1 << 0
-	wlModLock    = 1 << 1
-	wlModControl = 1 << 2
-	wlModMod1    = 1 << 3
-	wlModMod2    = 1 << 4
-	wlModMod4    = 1 << 6
 )
 
 // createKeyTables fills the tables that translate between Linux key codes
@@ -269,10 +256,16 @@ func seatHandleCapabilities(data, seat uintptr, capabilities uint32) {
 
 	if capabilities&capabilityKeyboard != 0 && wl.keyboard == 0 {
 		wl.keyboard = wlConstructor(seat, wlSeatGetKeyboard, wlKeyboardInterface, wlNewID)
+		if wlProxyGetVersion(wl.keyboard) < 4 {
+			// Only version 4 and later send the repeat rate. These are the
+			// values that most compositors use.
+			wl.repeat.setInfo(25, 600)
+		}
 		wlAddListener(wl.keyboard, keyboardListener)
 	} else if capabilities&capabilityKeyboard == 0 && wl.keyboard != 0 {
 		releaseSeatDevice(wl.keyboard, wlKeyboardRelease)
 		wl.keyboard = 0
+		wl.repeat.stop()
 		wl.keyboardFocus = nil
 		wl.modifiers = 0
 	}
@@ -319,10 +312,22 @@ var keyboardListener = newWLListener(
 )
 
 func keyboardHandleKeymap(data, keyboard uintptr, format uint32, fd int32, size uint32) {
-	// The keymap is needed to turn keys into text, which this platform does
-	// not do yet. The file descriptor belongs to the client, so it must be
-	// closed.
-	_ = unix.Close(int(fd))
+	const formatXkbV1 = 1
+
+	wl := &_glfw.platformWindow
+
+	// The file descriptor belongs to the client, so it must be closed in
+	// every case.
+	defer func() {
+		_ = unix.Close(int(fd))
+	}()
+	if format != formatXkbV1 {
+		return
+	}
+
+	// The key that repeats may mean something else in the new keymap.
+	wl.repeat.stop()
+	setKeymapFromFd(int(fd), int(size))
 }
 
 func keyboardHandleEnter(data, keyboard uintptr, serial uint32, surface uintptr, keys uintptr) {
@@ -337,6 +342,7 @@ func keyboardHandleEnter(data, keyboard uintptr, serial uint32, surface uintptr,
 
 func keyboardHandleLeave(data, keyboard uintptr, serial uint32, surface uintptr) {
 	wl := &_glfw.platformWindow
+	wl.repeat.stop()
 	window := wl.keyboardFocus
 	if window == nil {
 		return
@@ -345,7 +351,7 @@ func keyboardHandleLeave(data, keyboard uintptr, serial uint32, surface uintptr)
 	window.updateFocus()
 }
 
-func keyboardHandleKey(data, keyboard uintptr, serial uint32, time uint32, code uint32, state uint32) {
+func keyboardHandleKey(data, keyboard uintptr, serial uint32, timestamp uint32, code uint32, state uint32) {
 	const (
 		stateReleased = 0
 		statePressed  = 1
@@ -357,46 +363,30 @@ func keyboardHandleKey(data, keyboard uintptr, serial uint32, time uint32, code 
 		return
 	}
 
-	key := KeyUnknown
-	if int(code) < len(wl.keycodes) {
-		key = wl.keycodes[code]
-	}
+	scancode := int(code)
+	key := translateKey(scancode)
 
 	switch state {
 	case statePressed:
-		window.inputKey(key, int(code), Press, wl.modifiers)
+		// A new key takes over the repeat. A key that does not repeat,
+		// such as a modifier, leaves the repeat of the held key alone.
+		if keyRepeats(scancode) {
+			wl.repeat.start(scancode, time.Now())
+		}
+		window.inputKey(key, scancode, Press, wl.modifiers)
+		window.inputText(scancode)
 	case stateReleased:
-		window.inputKey(key, int(code), Release, wl.modifiers)
+		wl.repeat.release(scancode)
+		window.inputKey(key, scancode, Release, wl.modifiers)
 	}
 }
 
 func keyboardHandleModifiers(data, keyboard uintptr, serial uint32, depressed uint32, latched uint32, locked uint32, group uint32) {
-	var mods ModifierKey
-	active := depressed | latched
-	if active&wlModShift != 0 {
-		mods |= ModShift
-	}
-	if active&wlModControl != 0 {
-		mods |= ModControl
-	}
-	if active&wlModMod1 != 0 {
-		mods |= ModAlt
-	}
-	if active&wlModMod4 != 0 {
-		mods |= ModSuper
-	}
-	if locked&wlModLock != 0 {
-		mods |= ModCapsLock
-	}
-	if locked&wlModMod2 != 0 {
-		mods |= ModNumLock
-	}
-	_glfw.platformWindow.modifiers = mods
+	_glfw.platformWindow.modifiers = updateModifiers(depressed, latched, locked, group)
 }
 
 func keyboardHandleRepeatInfo(data, keyboard uintptr, rate int32, delay int32) {
-	// The client repeats keys by itself on Wayland. This platform does not
-	// repeat keys yet.
+	_glfw.platformWindow.repeat.setInfo(rate, delay)
 }
 
 var pointerListener = newWLListener(
@@ -519,6 +509,7 @@ func platformInit() error {
 
 	wl.windowsBySurface = map[uintptr]*Window{}
 	createKeyTables()
+	initXkb()
 
 	if err := unix.Pipe2(wl.emptyEventPipe[:], unix.O_NONBLOCK|unix.O_CLOEXEC); err != nil {
 		return fmt.Errorf("glfw: wayland: failed to create the empty event pipe: %v: %w", err, PlatformError)
@@ -603,6 +594,8 @@ func platformTerminate() error {
 	if wl.registry != 0 {
 		wlProxyDestroy(wl.registry)
 	}
+
+	terminateXkb()
 
 	wlDisplayFlush(wl.display)
 	wlDisplayDisconnect(wl.display)

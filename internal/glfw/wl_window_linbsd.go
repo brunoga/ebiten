@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"time"
 
 	"github.com/ebitengine/purego"
 	"golang.org/x/sys/unix"
@@ -118,8 +119,14 @@ func (w *Window) updateSizeLimits() {
 	var minWidth, minHeight, maxWidth, maxHeight int
 	if w.monitor == nil {
 		if !w.resizable {
+			// A window that just left fullscreen still has the size of the
+			// monitor until the compositor configures it, so the limits
+			// are the size that the window returns to.
 			minWidth, minHeight = w.platform.width, w.platform.height
-			maxWidth, maxHeight = w.platform.width, w.platform.height
+			if w.platform.sizeMandatory && w.platform.restoreWidth > 0 && w.platform.restoreHeight > 0 {
+				minWidth, minHeight = w.platform.restoreWidth, w.platform.restoreHeight
+			}
+			maxWidth, maxHeight = minWidth, minHeight
 		} else {
 			limit := func(pixels int) int {
 				if pixels == DontCare {
@@ -500,6 +507,7 @@ func (w *Window) platformDestroyWindow() error {
 	}
 	if wl.keyboardFocus == w {
 		wl.keyboardFocus = nil
+		wl.repeat.stop()
 	}
 	if w.monitor != nil && w.monitor.window == w {
 		w.monitor.inputMonitorWindow(nil)
@@ -795,6 +803,15 @@ func handleEvents(timeout int) error {
 	// The compositor only answers requests that it has received.
 	wlDisplayFlush(wl.display)
 
+	// A held key repeats on time even when no event arrives, so the wait
+	// ends when the next repeat is due.
+	if d, ok := wl.repeat.wait(time.Now()); ok {
+		ms := int((d + time.Millisecond - 1) / time.Millisecond)
+		if timeout < 0 || ms < timeout {
+			timeout = ms
+		}
+	}
+
 	fds := []unix.PollFd{
 		{Fd: wlDisplayGetFd(wl.display), Events: unix.POLLIN},
 		{Fd: int32(wl.emptyEventPipe[0]), Events: unix.POLLIN},
@@ -835,6 +852,7 @@ func handleEvents(timeout int) error {
 	if wlDisplayDispatchPending(wl.display) < 0 {
 		return connectionLost()
 	}
+	fireKeyRepeats()
 	wlDisplayFlush(wl.display)
 	return nil
 }
@@ -889,11 +907,18 @@ func (w *Window) platformSetCursorMode(mode int) error {
 }
 
 func platformGetScancodeName(scancode int) (string, error) {
-	// The name of a key depends on the layout, which needs libxkbcommon.
-	return "", nil
+	if scancode < 0 || scancode > 0xff {
+		return "", fmt.Errorf("glfw: wayland: invalid scancode %d: %w", scancode, InvalidValue)
+	}
+	if translateKey(scancode) == KeyUnknown {
+		return "", nil
+	}
+	return scancodeName(scancode), nil
 }
 
 func platformGetKeyScancode(key Key) int {
+	// A scancode on Wayland is a Linux key code, which names a physical
+	// key. It is the same in every keymap, so the table is enough.
 	return _glfw.platformWindow.scancodes[key]
 }
 
