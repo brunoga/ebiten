@@ -520,6 +520,7 @@ func (w *Window) platformCreateWindowWayland(wndconfig *wndconfig, ctxconfig *ct
 		return fmt.Errorf("glfw: wayland: failed to create the surface: %w", PlatformError)
 	}
 	wl.windowsBySurface[w.platform.wl.surface] = w
+	wlAddListener(w.platform.wl.surface, surfaceListener)
 
 	w.platform.wl.title = wndconfig.title
 	w.platform.wl.appID = wndconfig.instanceName
@@ -598,8 +599,17 @@ func (w *Window) platformCreateWindowWayland(wndconfig *wndconfig, ctxconfig *ct
 			if !window.platform.wl.visible.Load() {
 				return nil
 			}
+			// The swap never waits inside the EGL library, which would
+			// wait without an end while the window is hidden. See
+			// wl_frame_linbsd.go.
+			window.platform.wl.frame.beforeSwap(window)
 			return swapBuffers(window)
 		}
+		w.context.swapInterval = func(window *Window, interval int) error {
+			window.platform.wl.frame.interval.Store(int32(interval))
+			return nil
+		}
+		w.platform.wl.frame.init(w)
 
 		if err := w.refreshContextAttribs(ctxconfig); err != nil {
 			return err
@@ -643,6 +653,7 @@ func (w *Window) platformDestroyWindowWayland() error {
 		wlEGLWindowDestroy(w.platform.wl.eglWindow)
 		w.platform.wl.eglWindow = 0
 	}
+	w.platform.wl.frame.destroy()
 
 	w.destroyShellObjects()
 
@@ -681,16 +692,27 @@ func (w *Window) platformSetWindowIconWayland(images []*Image) error {
 }
 
 func (w *Window) platformGetWindowPosWayland() (xpos, ypos int, err error) {
-	// A Wayland client cannot know where its window is.
-	return 0, 0, nil
+	// A Wayland client cannot know where its window is. The position that
+	// it gets is on the monitor that shows the window.
+	return w.platform.wl.posX, w.platform.wl.posY, nil
 }
 
 func (w *Window) platformSetWindowPosWayland(xpos, ypos int) error {
-	// A Wayland client cannot place its window.
+	// A Wayland client cannot place its window. The position is kept, so
+	// that a program that moves its window to a monitor and then makes it
+	// fullscreen gets the fullscreen on that monitor.
+	w.platform.wl.posX = xpos
+	w.platform.wl.posY = ypos
 	return nil
 }
 
 func (w *Window) platformGetWindowSizeWayland() (width, height int, err error) {
+	if w.platform.wl.unfullscreenPending {
+		// The window has left fullscreen for the program, which asks for
+		// the size to return to later. The request to the compositor is
+		// still held back, so the real size is the fullscreen size.
+		return w.platform.wl.unfullscreenWidth, w.platform.wl.unfullscreenHeight, nil
+	}
 	return w.platform.wl.fbWidth, w.platform.wl.fbHeight, nil
 }
 
@@ -826,7 +848,11 @@ func (w *Window) platformSetWindowMonitorWayland(monitor *Monitor, xpos, ypos, w
 
 	if monitor != nil {
 		monitor.inputMonitorWindow(w)
+		w.placeOnMonitor(monitor)
 		w.setFullscreenMode(monitor, width, height)
+		// A request to leave fullscreen that has not been sent yet is no
+		// longer wanted.
+		w.platform.wl.unfullscreenPending = false
 		if w.hasShell() {
 			w.updateSizeLimits()
 			w.shellSetFullscreen(monitor)
@@ -843,13 +869,15 @@ func (w *Window) platformSetWindowMonitorWayland(monitor *Monitor, xpos, ypos, w
 	w.platform.wl.restoreWidth = logicalFromPixels(width, w.platform.wl.scale)
 	w.platform.wl.restoreHeight = logicalFromPixels(height, w.platform.wl.scale)
 	if w.hasShell() {
-		// The configure event that answers this request gives the window
-		// its restored size.
-		w.shellUnsetFullscreen()
-		w.updateSizeLimits()
-		// The program may have switched the decorations while the window
-		// was fullscreen, when the shared core does not tell the platform.
-		w.setDecorated(w.decorated)
+		// The request is sent when the events are handled next. A program
+		// moves a fullscreen window to another monitor by leaving
+		// fullscreen and entering it again at once. A compositor that gets
+		// both requests may put the window back on the old monitor, as
+		// GNOME does, so the first request is not sent when the second one
+		// follows directly.
+		w.platform.wl.unfullscreenPending = true
+		w.platform.wl.unfullscreenWidth = width
+		w.platform.wl.unfullscreenHeight = height
 	}
 	if !w.platform.wl.sizeMandatory {
 		w.applySize(w.platform.wl.restoreWidth, w.platform.wl.restoreHeight, width, height)
@@ -921,6 +949,27 @@ func platformRawMouseMotionSupportedWayland() bool {
 	return false
 }
 
+// sendPendingUnfullscreen sends the requests to leave fullscreen that
+// platformSetWindowMonitorWayland has held back.
+func sendPendingUnfullscreen() {
+	for _, w := range _glfw.windows {
+		if !w.platform.wl.unfullscreenPending {
+			continue
+		}
+		w.platform.wl.unfullscreenPending = false
+		if !w.hasShell() || w.monitor != nil {
+			continue
+		}
+		// The configure event that answers this request gives the window
+		// its restored size.
+		w.shellUnsetFullscreen()
+		w.updateSizeLimits()
+		// The program may have switched the decorations while the window
+		// was fullscreen, when the shared core does not tell the platform.
+		w.setDecorated(w.decorated)
+	}
+}
+
 // handleEvents reads and dispatches the events of the display. It waits for
 // events for at most the given number of milliseconds, or without a limit
 // when the timeout is negative.
@@ -936,6 +985,8 @@ func handleEvents(timeout int) error {
 			return connectionLost()
 		}
 	}
+
+	sendPendingUnfullscreen()
 
 	// The compositor only answers requests that it has received.
 	wlDisplayFlush(wl.display)
@@ -1120,20 +1171,6 @@ func (c *Cursor) platformDestroyCursorWayland() error {
 func (w *Window) platformSetCursorWayland(cursor *Cursor) error {
 	w.applyCursor()
 	return nil
-}
-
-// clipboardString is the last string that this process has set. The
-// platform does not talk to the clipboard of the compositor yet, which needs
-// wl_data_device.
-var clipboardString string
-
-func platformSetClipboardStringWayland(str string) error {
-	clipboardString = str
-	return nil
-}
-
-func platformGetClipboardStringWayland() (string, error) {
-	return clipboardString, nil
 }
 
 // The functions below are the parts of the EGL context code that depend on

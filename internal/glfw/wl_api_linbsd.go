@@ -101,6 +101,14 @@ var (
 	wlDisplayCancelRead      func(display uintptr)
 	wlDisplayGetError        func(display uintptr) int32
 
+	wlDisplayCreateQueue          func(display uintptr) uintptr
+	wlDisplayPrepareReadQueue     func(display uintptr, queue uintptr) int32
+	wlDisplayDispatchQueuePending func(display uintptr, queue uintptr) int32
+	wlEventQueueDestroy           func(queue uintptr)
+	wlProxyCreateWrapper          func(proxy uintptr) uintptr
+	wlProxyWrapperDestroy         func(wrapper uintptr)
+	wlProxySetQueue               func(proxy uintptr, queue uintptr)
+
 	wlProxyMarshalArrayFlags func(proxy uintptr, opcode uint32, iface uintptr, version uint32, flags uint32, args unsafe.Pointer) uintptr
 	wlProxyAddListener       func(proxy uintptr, implementation uintptr, data uintptr) int32
 	wlProxyGetVersion        func(proxy uintptr) uint32
@@ -122,6 +130,14 @@ var (
 	wlOutputInterface     uintptr
 	wlPointerInterface    uintptr
 	wlKeyboardInterface   uintptr
+	wlTouchInterface      uintptr
+
+	wlCallbackInterface uintptr
+
+	wlDataDeviceManagerInterface uintptr
+	wlDataDeviceInterface        uintptr
+	wlDataSourceInterface        uintptr
+	wlDataOfferInterface         uintptr
 
 	wlSubcompositorInterface uintptr
 	wlSubsurfaceInterface    uintptr
@@ -188,6 +204,13 @@ func loadWaylandLibraries() error {
 	register(&wlDisplayReadEvents, wl.clientHandle, "wl_display_read_events")
 	register(&wlDisplayCancelRead, wl.clientHandle, "wl_display_cancel_read")
 	register(&wlDisplayGetError, wl.clientHandle, "wl_display_get_error")
+	register(&wlDisplayCreateQueue, wl.clientHandle, "wl_display_create_queue")
+	register(&wlDisplayPrepareReadQueue, wl.clientHandle, "wl_display_prepare_read_queue")
+	register(&wlDisplayDispatchQueuePending, wl.clientHandle, "wl_display_dispatch_queue_pending")
+	register(&wlEventQueueDestroy, wl.clientHandle, "wl_event_queue_destroy")
+	register(&wlProxyCreateWrapper, wl.clientHandle, "wl_proxy_create_wrapper")
+	register(&wlProxyWrapperDestroy, wl.clientHandle, "wl_proxy_wrapper_destroy")
+	register(&wlProxySetQueue, wl.clientHandle, "wl_proxy_set_queue")
 	register(&wlProxyMarshalArrayFlags, wl.clientHandle, "wl_proxy_marshal_array_flags")
 	register(&wlProxyAddListener, wl.clientHandle, "wl_proxy_add_listener")
 	register(&wlProxyGetVersion, wl.clientHandle, "wl_proxy_get_version")
@@ -205,6 +228,12 @@ func loadWaylandLibraries() error {
 	data(&wlOutputInterface, "wl_output_interface")
 	data(&wlPointerInterface, "wl_pointer_interface")
 	data(&wlKeyboardInterface, "wl_keyboard_interface")
+	data(&wlTouchInterface, "wl_touch_interface")
+	data(&wlCallbackInterface, "wl_callback_interface")
+	data(&wlDataDeviceManagerInterface, "wl_data_device_manager_interface")
+	data(&wlDataDeviceInterface, "wl_data_device_interface")
+	data(&wlDataSourceInterface, "wl_data_source_interface")
+	data(&wlDataOfferInterface, "wl_data_offer_interface")
 	data(&wlSubcompositorInterface, "wl_subcompositor_interface")
 	data(&wlSubsurfaceInterface, "wl_subsurface_interface")
 	data(&wlShmInterface, "wl_shm_interface")
