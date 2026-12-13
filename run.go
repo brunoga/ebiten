@@ -301,7 +301,7 @@ type RunGameOptions struct {
 	// DirectScreenRendering is a hint. It takes effect in the frames in which all of these hold,
 	// and Ebitengine uses the offscreen as usual in the others:
 	//
-	//   - The graphics library supports it (OpenGL so far).
+	//   - The graphics library supports it (OpenGL and DirectX so far).
 	//   - The size that Layout or LayoutF returns, rounded up, is the size of the screen in pixels.
 	//   - The game does not implement [FinalScreenDrawer].
 	//   - No screenshot is requested by EBITENGINE_SCREENSHOT_KEY.

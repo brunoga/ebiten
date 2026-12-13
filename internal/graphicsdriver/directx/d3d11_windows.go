@@ -1001,6 +1001,13 @@ func (i *_ID3D11DeviceContext) ClearState() {
 		0, 0)
 }
 
+func (i *_ID3D11DeviceContext) ClearRenderTargetView(pRenderTargetView *_ID3D11RenderTargetView, colorRGBA *[4]float32) {
+	_, _, _ = syscall.Syscall(i.vtbl.ClearRenderTargetView, 3, uintptr(unsafe.Pointer(i)),
+		uintptr(unsafe.Pointer(pRenderTargetView)), uintptr(unsafe.Pointer(colorRGBA)))
+	runtime.KeepAlive(pRenderTargetView)
+	runtime.KeepAlive(colorRGBA)
+}
+
 func (i *_ID3D11DeviceContext) ClearDepthStencilView(pDepthStencilView *_ID3D11DepthStencilView, clearFlags uint8, depth float32, stencil uint8) {
 	_, _, _ = syscall.Syscall6(i.vtbl.ClearDepthStencilView, 5, uintptr(unsafe.Pointer(i)),
 		uintptr(unsafe.Pointer(pDepthStencilView)), uintptr(clearFlags), uintptr(math.Float32bits(depth)),
