@@ -111,6 +111,13 @@ package gl
 //   return ((fn)(fnptr))(target);
 // }
 //
+// #cgo noescape glowClearBufferfv
+// #cgo nocallback glowClearBufferfv
+// static void glowClearBufferfv(uintptr_t fnptr, GLenum buffer, GLint drawbuffer, const GLfloat* value) {
+//   typedef void (*fn)(GLenum buffer, GLint drawbuffer, const GLfloat* value);
+//   ((fn)(fnptr))(buffer, drawbuffer, value);
+// }
+//
 // #cgo noescape glowClear
 // #cgo nocallback glowClear
 // static void glowClear(uintptr_t fnptr, GLbitfield mask) {
@@ -552,6 +559,7 @@ type defaultContext struct {
 	gpBufferSubData            C.uintptr_t
 	gpCheckFramebufferStatus   C.uintptr_t
 	gpClear                    C.uintptr_t
+	gpClearBufferfv            C.uintptr_t
 	gpColorMask                C.uintptr_t
 	gpCompileShader            C.uintptr_t
 	gpCreateProgram            C.uintptr_t
@@ -688,6 +696,10 @@ func (c *defaultContext) BufferSubData(target uint32, offset int, data []byte) {
 func (c *defaultContext) CheckFramebufferStatus(target uint32) uint32 {
 	ret := C.glowCheckFramebufferStatus(c.gpCheckFramebufferStatus, C.GLenum(target))
 	return uint32(ret)
+}
+
+func (c *defaultContext) ClearBufferfv(buffer uint32, drawbuffer int32, value []float32) {
+	C.glowClearBufferfv(c.gpClearBufferfv, C.GLenum(buffer), C.GLint(drawbuffer), (*C.GLfloat)(unsafe.Pointer(&value[0])))
 }
 
 func (c *defaultContext) Clear(mask uint32) {
@@ -1010,6 +1022,7 @@ func (c *defaultContext) LoadFunctions() error {
 	c.gpBufferSubData = C.uintptr_t(g.get("glBufferSubData"))
 	c.gpCheckFramebufferStatus = C.uintptr_t(g.get("glCheckFramebufferStatus"))
 	c.gpClear = C.uintptr_t(g.get("glClear"))
+	c.gpClearBufferfv = C.uintptr_t(g.get("glClearBufferfv"))
 	c.gpColorMask = C.uintptr_t(g.get("glColorMask"))
 	c.gpCompileShader = C.uintptr_t(g.get("glCompileShader"))
 	c.gpCreateProgram = C.uintptr_t(g.get("glCreateProgram"))

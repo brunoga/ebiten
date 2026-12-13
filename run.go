@@ -290,6 +290,33 @@ type RunGameOptions struct {
 	// The default (zero) value is false, which means that HiDPI is enabled.
 	DisableHiDPI bool
 
+	// DirectScreenRendering asks Ebitengine to let [Game.Draw] draw into the final screen
+	// instead of an offscreen that is copied to the screen afterwards.
+	//
+	// Without it, a frame has two rendering destinations, the offscreen and the screen.
+	// On a GPU that renders in tiles, such as the ones of most phones and single-board computers,
+	// every destination of the screen's size costs time whatever is drawn into it,
+	// so a game that fills the window anyway can save a large part of a frame.
+	//
+	// DirectScreenRendering is a hint. It takes effect in the frames in which all of these hold,
+	// and Ebitengine uses the offscreen as usual in the others:
+	//
+	//   - The graphics library supports it (OpenGL so far).
+	//   - The size that Layout or LayoutF returns, rounded up, is the size of the screen in pixels.
+	//   - The game does not implement [FinalScreenDrawer].
+	//   - No screenshot is requested by EBITENGINE_SCREENSHOT_KEY.
+	//
+	// While it is in effect, the image given to [Game.Draw] behaves differently in these ways:
+	//
+	//   - It is cleared before every frame, whatever [SetScreenClearedEveryFrame] says.
+	//     A game must draw everything in every frame in which it draws anything.
+	//   - A frame in which the game draws nothing is not shown, and the last frame stays on the screen.
+	//   - It cannot be read and cannot be the source of a drawing. [Image.At], [Image.ReadPixels]
+	//     and drawing from it or from a sub-image of it are not available.
+	//
+	// The default (zero) value is false, which means that the game draws into the offscreen.
+	DirectScreenRendering bool
+
 	// ColorSpace indicates the color space of the screen.
 	//
 	// ColorSpace is available only with some graphics libraries (macOS Metal and WebGL so far).
@@ -376,6 +403,7 @@ func RunGameWithOptions(game Game, options *RunGameOptions) error {
 	// This is necessary to change the result of IsScreenTransparent.
 	screenTransparent.Store(op.ScreenTransparent)
 	g := newGameForUI(game, op.ScreenTransparent)
+	ui.Get().SetDirectScreenRendering(options != nil && options.DirectScreenRendering)
 
 	if err := ui.Get().Run(g, op); err != nil {
 		if errors.Is(err, Termination) {

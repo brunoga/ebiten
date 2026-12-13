@@ -71,6 +71,8 @@ const (
 	SRC_COLOR             = 0x0300
 	STENCIL_ATTACHMENT    = 0x8D20
 	STENCIL_BUFFER_BIT    = 0x0400
+	COLOR_BUFFER_BIT      = 0x4000
+	COLOR                 = 0x1800
 	STENCIL_INDEX8        = 0x8D48
 	STENCIL_TEST          = 0x0B90
 	STREAM_DRAW           = 0x88E0

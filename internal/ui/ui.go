@@ -84,8 +84,12 @@ type UserInterface struct {
 	graphicsLibrary           atomic.Int32
 	running                   atomic.Bool
 	terminated                atomic.Bool
-	tick                      atomic.Int64
-	inputTime                 atomic.Int64
+
+	// directScreenRendering is true when the game asked to draw into the screen instead of
+	// the offscreen where that is possible.
+	directScreenRendering atomic.Bool
+	tick                  atomic.Int64
+	inputTime             atomic.Int64
 
 	// preferredColorMode is the color mode the application prefers.
 	//
@@ -363,4 +367,10 @@ func (u *UserInterface) SetFullscreenVideoModeSize(width, height int) {
 	}
 	u.fullscreenVideoModeWidth.Store(int32(width))
 	u.fullscreenVideoModeHeight.Store(int32(height))
+}
+
+// SetDirectScreenRendering sets whether the game draws into the screen instead of the offscreen
+// where that is possible.
+func (u *UserInterface) SetDirectScreenRendering(direct bool) {
+	u.directScreenRendering.Store(direct)
 }
