@@ -67,6 +67,9 @@ type wlFramePacer struct {
 	// The swap interval that the program asked for. Zero means that the
 	// swap does not wait.
 	interval atomic.Int32
+	// The refresh rate of the window's monitor in Hz, or 0 when it is not
+	// known.
+	refreshRate atomic.Int32
 	// The limit of the wait for a frame callback in nanoseconds, which
 	// follows the monitor of the window.
 	timeout atomic.Int64
@@ -82,6 +85,11 @@ type wlFramePacer struct {
 	done bool
 	// Whether EGL has been told not to wait.
 	eglIntervalSet bool
+	// The wp_commit_timer_v1 of the surface, or 0 when the compositor has
+	// no wp_commit_timing_manager_v1. target is the time on the monotonic
+	// clock, in nanoseconds, at which the last frame was to be shown, or 0.
+	timer  uintptr
+	target int64
 }
 
 // init prepares the pacer for a window that has a surface.
@@ -98,6 +106,9 @@ func (f *wlFramePacer) init(w *Window) {
 		return
 	}
 	wlProxySetQueue(f.surface, f.queue)
+	if m := _glfw.platformWindow.wl.commitTimingManager; m != 0 {
+		f.timer = wlConstructor(m, wpCommitTimingManagerGetTimer, wpCommitTimerInterface.addr(), wlNewID, wlObject(w.platform.wl.surface))
+	}
 	f.interval.Store(1)
 	f.timeout.Store(int64(wlFrameTimeout))
 }
@@ -105,6 +116,7 @@ func (f *wlFramePacer) init(w *Window) {
 // setRefreshRate tells the pacer the refresh rate of the monitor that shows
 // the window. The main thread calls it.
 func (f *wlFramePacer) setRefreshRate(refreshRate int) {
+	f.refreshRate.Store(int32(refreshRate))
 	f.timeout.Store(int64(frameTimeout(refreshRate)))
 }
 
@@ -112,6 +124,10 @@ func (f *wlFramePacer) setRefreshRate(refreshRate int) {
 // at the same time.
 func (f *wlFramePacer) destroy() {
 	f.dropCallback()
+	if f.timer != 0 {
+		wlDestroyRequest(f.timer, wpCommitTimerDestroy)
+		f.timer = 0
+	}
 	if f.surface != 0 {
 		wlProxyWrapperDestroy(f.surface)
 		f.surface = 0
@@ -165,26 +181,77 @@ func (f *wlFramePacer) beforeSwap(w *Window) {
 	}
 
 	if f.callback != 0 {
-		f.wait(time.Duration(f.timeout.Load()))
+		arrived := f.wait(time.Duration(f.timeout.Load()))
 		// A callback that did not arrive in time belongs to a frame that
 		// the compositor does not show. It is dropped, so that a window
 		// that is shown again does not wait for it.
 		f.dropCallback()
+
+		// Without wp_commit_timer_v1, a swap interval above 1 is a wait
+		// on the clock. The callback arrived when the compositor began a
+		// refresh, and a swap now would be shown with the next one, so the
+		// wait ends a little after the last of the further refreshes
+		// began. It is not exact, because a compositor begins its refreshes
+		// at varying times. A hidden window does not wait, because the
+		// first wait already ran into its limit.
+		if n := f.interval.Load(); arrived && n > 1 && f.timer == 0 {
+			if hz := f.refreshRate.Load(); hz > 0 {
+				period := time.Second / time.Duration(hz)
+				time.Sleep(time.Duration(n-1)*period + period/4)
+			}
+		}
 	}
 
+	// With wp_commit_timer_v1 the frame carries the time at which it is to
+	// be shown, and the compositor holds it back until then. Each frame
+	// gets a time one interval after the frame before it. The first frame,
+	// and a frame after the program fell more than an interval behind,
+	// start a new rhythm from now.
+	if n := f.interval.Load(); n > 1 && f.timer != 0 && f.refreshRate.Load() > 0 {
+		step := int64(n) * int64(time.Second) / int64(f.refreshRate.Load())
+		var ts unix.Timespec
+		_ = unix.ClockGettime(unix.CLOCK_MONOTONIC, &ts)
+		now := ts.Nano()
+		if f.target == 0 || f.target < now-step {
+			f.target = now
+		}
+		f.target += step
+		// The time is aimed at half a refresh before the one that is
+		// wanted, so that a small error of the clock does not move the
+		// frame to a neighbour.
+		t := f.target - step/int64(n)/2
+		sec := uint64(t / int64(time.Second))
+		wlRequest(f.timer, wpCommitTimerSetTimestamp,
+			wlUint(uint32(sec>>32)), wlUint(uint32(sec)), wlUint(uint32(t%int64(time.Second))))
+	} else {
+		f.target = 0
+	}
+
+	// The request takes effect with the commit that the swap makes.
+	f.requestCallback()
+}
+
+// requestCallback asks the compositor for a frame callback with the next
+// commit of the surface, and reports whether it could.
+func (f *wlFramePacer) requestCallback() bool {
 	f.callback = wlConstructor(f.surface, wlSurfaceFrame, wlCallbackInterface, wlNewID)
 	if f.callback == 0 {
-		return
+		return false
 	}
 	f.done = false
 	wlFramePacers.Store(f.callback, f)
 	wlAddListener(f.callback, frameCallbackListener)
-	// The request takes effect with the commit that the swap makes.
+	return true
 }
 
 // wait reads the events of the queue until the callback has arrived or the
-// time is over.
-func (f *wlFramePacer) wait(timeout time.Duration) {
+// time is over, and reports whether the callback arrived.
+func (f *wlFramePacer) wait(timeout time.Duration) bool {
+	f.waitDone(timeout)
+	return f.done
+}
+
+func (f *wlFramePacer) waitDone(timeout time.Duration) {
 	deadline := time.Now().Add(timeout)
 	fds := []unix.PollFd{{Fd: wlDisplayGetFd(f.display), Events: unix.POLLIN}}
 

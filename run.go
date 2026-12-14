@@ -518,6 +518,30 @@ func IsFullscreen() bool {
 	return ui.Get().IsFullscreen()
 }
 
+// SetMaxFPS sets the most frames a second that the game is presented at while vsync is enabled.
+// 0, the default, means every refresh of the display.
+//
+// The display keeps each frame for as many of its refreshes as the value needs, so the frames come
+// at an even pace: with 30 on a display of 60 Hz every frame stays for two refreshes, and with 60
+// on a display of 120 Hz as well. Draw is called once for each frame that is presented, so a game
+// need not leave frames out by itself to draw less often.
+//
+// SetMaxFPS works where [IsMaxFPSAvailable] reports true, and does nothing elsewhere.
+//
+// SetMaxFPS is concurrent-safe.
+func SetMaxFPS(fps int) {
+	ui.Get().SetMaxFPS(fps)
+}
+
+// IsMaxFPSAvailable reports whether the platform and the graphics library keep to the value of
+// [SetMaxFPS]. So far that is OpenGL on Linux and the BSDs, and Android. The answer is final once
+// the game runs.
+//
+// IsMaxFPSAvailable is concurrent-safe.
+func IsMaxFPSAvailable() bool {
+	return ui.Get().IsMaxFPSAvailable()
+}
+
 // SetDirectScreenRendering changes [RunGameOptions.DirectScreenRendering] while the game runs.
 // The change holds from the next frame on.
 //
