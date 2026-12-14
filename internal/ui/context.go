@@ -126,6 +126,9 @@ func (c *context) updateFrame(graphicsDriver graphicsdriver.Graphics, outsideWid
 	if s, ok := graphicsDriver.(vsyncIntervalSetter); ok {
 		s.SetVsyncInterval(vsyncInterval(ui.MaxFPS(), ui.RefreshRate()))
 	}
+	if s, ok := graphicsDriver.(maxFPSSetter); ok {
+		s.SetMaxFPS(ui.MaxFPS())
+	}
 	if err := c.flushCommandsAndWait(needsSwapBuffers && present, graphicsDriver, ui.FPSMode() == FPSModeVsyncOn, ui.RefreshRate()); err != nil {
 		return err
 	}
@@ -436,6 +439,11 @@ func (c *context) drawGame(graphicsDriver graphicsdriver.Graphics, ui *UserInter
 // of the display. See SetMaxFPS.
 type vsyncIntervalSetter interface {
 	SetVsyncInterval(interval int)
+}
+
+// maxFPSSetter is a graphics driver that limits the frames a second by itself. See SetMaxFPS.
+type maxFPSSetter interface {
+	SetMaxFPS(fps int)
 }
 
 // screenClearer is a graphics driver that can clear the screen for real before the first drawing

@@ -148,6 +148,10 @@ type graphics11 struct {
 
 	// screenClear tells whether the next drawing into the screen starts with a clear.
 	// It is set from the game's goroutine and read where the commands are executed.
+	// vsyncInterval is the number of refreshes of the display that one frame stays on the screen
+	// while vsync is enabled, or 0 for 1.
+	vsyncInterval atomic.Int32
+
 	screenClear      atomic.Int32
 	screenClearColor [4]float32
 
@@ -311,7 +315,7 @@ func (g *graphics11) End(mode graphicsdriver.FlushMode) error {
 		return nil
 	}
 
-	if err := g.graphicsInfra.present(g.vsyncEnabled); err != nil {
+	if err := g.graphicsInfra.present(g.vsyncEnabled, int(g.vsyncInterval.Load())); err != nil {
 		return err
 	}
 
@@ -478,6 +482,12 @@ func (g *graphics11) addImage(img *image11) {
 
 func (g *graphics11) removeImage(image *image11) {
 	delete(g.images, image.id)
+}
+
+// SetVsyncInterval sets the number of refreshes of the display that one frame stays on the screen
+// while vsync is enabled. It may be called from any goroutine.
+func (g *graphics11) SetVsyncInterval(interval int) {
+	g.vsyncInterval.Store(int32(interval))
 }
 
 func (g *graphics11) SetVsyncEnabled(enabled bool) {
