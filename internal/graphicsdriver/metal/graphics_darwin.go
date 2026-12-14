@@ -151,6 +151,9 @@ func (g *Graphics) End(mode graphicsdriver.FlushMode) error {
 	g.pool.ID = 0
 	if mode != graphicsdriver.FlushModeIntermediate {
 		g.frame++
+		// The next frame starts with a clear of the screen again, whether this one was presented
+		// or not, and whether it had commands or not.
+		g.screenLoad = false
 	}
 	// Reclaim the resources for the past frames here, as a drawable is not always obtained in a frame.
 	g.gcBuffers()
@@ -293,10 +296,6 @@ func (g *Graphics) flushCommandBufferIfNeeded(present bool) {
 
 	var presented bool
 	var drawableToPresentWithTransaction ca.MetalDrawable
-	if present {
-		// The next frame starts with a clear of the screen again.
-		g.screenLoad = false
-	}
 	if present && g.screenDrawable != (ca.MetalDrawable{}) {
 		if g.view.shouldPresentWithTransaction() {
 			// The drawable must be presented after the command buffer is committed and scheduled.

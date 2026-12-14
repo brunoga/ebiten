@@ -130,7 +130,7 @@ func (g *gameForUI) DrawScreen() (bool, error) {
 		return false, nil
 	}
 	// A screenshot reads the offscreen.
-	if g.imageDumper.toTakeScreenshot {
+	if g.imageDumper.toTakeScreenshot || g.imageDumper.toDumpInternalImages {
 		return false, nil
 	}
 	g.game.Draw(g.screen)
