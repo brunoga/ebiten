@@ -42,10 +42,13 @@ type Presenter interface {
 }
 
 type Graphics struct {
-	state      openGLState
-	context    context
-	vsync      bool
-	colorSpace color.ColorSpace
+	state   openGLState
+	context context
+	vsync   bool
+	// vsyncInterval is the number of refreshes that one frame stays on the screen, or 0 for 1.
+	// Only some platforms use it.
+	vsyncInterval atomic.Int32
+	colorSpace    color.ColorSpace
 
 	nextImageID graphicsdriver.ImageID
 	images      map[graphicsdriver.ImageID]*Image

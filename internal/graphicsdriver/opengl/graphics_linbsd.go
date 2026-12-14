@@ -60,7 +60,7 @@ func (g *Graphics) swapBuffers() error {
 	// Without SwapInterval after SetMonitor, vsynch doesn't work (#375).
 	var interval int
 	if g.vsync {
-		interval = 1
+		interval = max(1, int(g.vsyncInterval.Load()))
 	}
 	if err := g.presenter.SwapInterval(interval); err != nil {
 		return err
@@ -70,4 +70,10 @@ func (g *Graphics) swapBuffers() error {
 		return err
 	}
 	return nil
+}
+
+// SetVsyncInterval sets the number of refreshes of the display that one frame stays on the screen
+// while vsync is enabled. It may be called from any goroutine.
+func (g *Graphics) SetVsyncInterval(interval int) {
+	g.vsyncInterval.Store(int32(interval))
 }

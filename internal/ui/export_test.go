@@ -79,3 +79,7 @@ func FlushCommandsAndWaitForTesting(driver graphicsdriver.Graphics, present bool
 	var c context
 	return c.flushCommandsAndWait(present, driver, false, 60)
 }
+
+func VsyncInterval(maxFPS, refreshRate int) int {
+	return vsyncInterval(maxFPS, refreshRate)
+}
