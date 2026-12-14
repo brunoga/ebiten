@@ -523,6 +523,7 @@ var (
 	sel_status                                                                                                                                     = objc.RegisterName("status")
 	sel_error                                                                                                                                      = objc.RegisterName("error")
 	sel_code                                                                                                                                       = objc.RegisterName("code")
+	sel_presentDrawable_afterMinimumDuration                                                                                                       = objc.RegisterName("presentDrawable:afterMinimumDuration:")
 	sel_presentDrawable                                                                                                                            = objc.RegisterName("presentDrawable:")
 	sel_commit                                                                                                                                     = objc.RegisterName("commit")
 	sel_waitUntilCompleted                                                                                                                         = objc.RegisterName("waitUntilCompleted")
@@ -869,6 +870,14 @@ func (cb CommandBuffer) Error() error {
 // Reference: https://developer.apple.com/documentation/metal/mtlcommandbuffer/1443029-presentdrawable?language=objc.
 func (cb CommandBuffer) PresentDrawable(d Drawable) {
 	cb.commandBuffer.Send(sel_presentDrawable, d.Drawable())
+}
+
+// PresentDrawableAfterMinimumDuration registers a drawable presentation to occur after the previous
+// drawable has been on the screen for the given number of seconds.
+//
+// Reference: https://developer.apple.com/documentation/metal/mtlcommandbuffer/2806849-presentdrawable?language=objc.
+func (cb CommandBuffer) PresentDrawableAfterMinimumDuration(d Drawable, duration float64) {
+	cb.commandBuffer.Send(sel_presentDrawable_afterMinimumDuration, d.Drawable(), duration)
 }
 
 // Commit commits this command buffer for execution as soon as possible.

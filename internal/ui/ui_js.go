@@ -92,6 +92,9 @@ func driverCursorShapeToCSSCursor(cursor CursorShape) string {
 }
 
 type userInterfaceImpl struct {
+	// lastFrameForMaxFPS is when the last frame was drawn while SetMaxFPS limits the frames.
+	lastFrameForMaxFPS time.Time
+
 	graphicsDriver graphicsdriver.Graphics
 
 	runnableOnUnfocused atomic.Bool
@@ -430,6 +433,27 @@ func (u *UserInterface) setGameEnded() {
 	u.gameEnded = true
 }
 
+// tooEarlyForMaxFPS reports whether this animation frame comes too soon after the last one that
+// was drawn for the value of SetMaxFPS. A frame that is not drawn costs nothing, because the browser
+// keeps showing the canvas as it is.
+//
+// The animation frames follow the refreshes of the display. A frame is drawn once three quarters
+// of the period of the limit have passed, so that a refresh that comes a little early does not
+// change the rhythm.
+func (u *UserInterface) tooEarlyForMaxFPS() bool {
+	fps := u.MaxFPS()
+	if fps <= 0 || u.FPSMode() != FPSModeVsyncOn {
+		u.lastFrameForMaxFPS = time.Time{}
+		return false
+	}
+	now := time.Now()
+	if !u.lastFrameForMaxFPS.IsZero() && now.Sub(u.lastFrameForMaxFPS) < time.Second/time.Duration(fps)*3/4 {
+		return true
+	}
+	u.lastFrameForMaxFPS = now
+	return false
+}
+
 func (u *UserInterface) loopGame() error {
 	// Browser callbacks can still request forced frames after the loop ends.
 	defer u.setGameEnded()
@@ -452,7 +476,7 @@ func (u *UserInterface) loopGame() error {
 		if err := u.error(); err != nil {
 			return err
 		}
-		if u.needsUpdate() {
+		if u.needsUpdate() && !u.tooEarlyForMaxFPS() {
 			suspended, err := u.update()
 			if err != nil {
 				return err
@@ -983,6 +1007,7 @@ func (u *UserInterface) initOnMainThread(options *RunOptions) error {
 		return err
 	}
 	u.graphicsDriver = g
+	u.maxFPSAvailable.Store(true)
 	u.setGraphicsLibrary(lib)
 
 	if bodyStyle := document.Get("body").Get("style"); options.ScreenTransparent {

@@ -37,6 +37,9 @@ const maximumDrawableCount = 3
 type view struct {
 	window uintptr
 
+	// maxFPS is the most frames a second that are presented, or 0 for every refresh of the display.
+	maxFPS atomic.Int32
+
 	// uiview is the UIView the game is rendered into.
 	// This is written on the UI thread and read on the rendering thread.
 	// This is always 0 on macOS.
