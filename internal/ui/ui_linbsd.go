@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -403,4 +404,15 @@ func (u *glfwBackend) syncLockKeysFromOS() {
 	caps := NewLockKeyStateFromBool(mask&xLockMask != 0)
 	num := NewLockKeyStateFromBool(mask&xMod2Mask != 0)
 	u.input.setLockKeys(caps, num)
+}
+
+// isVsyncIntervalReliable reports whether a swap interval above 1 gives the frame rate that it
+// stands for. An X server that is Xwayland does not keep to it: 30 frames a second came out as
+// 24 on one machine and as 50 on another. So SetMaxFPS is not available there, and a game goes
+// on as it does without it.
+func isVsyncIntervalReliable() bool {
+	if onWayland.Load() {
+		return true
+	}
+	return os.Getenv("WAYLAND_DISPLAY") == "" && os.Getenv("XDG_SESSION_TYPE") != "wayland"
 }
