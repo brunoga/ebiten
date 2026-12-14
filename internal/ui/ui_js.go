@@ -92,8 +92,14 @@ func driverCursorShapeToCSSCursor(cursor CursorShape) string {
 }
 
 type userInterfaceImpl struct {
-	// lastFrameForMaxFPS is when the last frame was drawn while SetMaxFPS limits the frames.
-	lastFrameForMaxFPS time.Time
+	// lastFrameForMaxFPS is the time stamp, in milliseconds, of the last animation frame that was
+	// drawn while SetMaxFPS limits the frames, or 0.
+	lastFrameForMaxFPS float64
+
+	// frameTimeStamp is the time stamp, in milliseconds, of the animation frame that the frame
+	// callback runs in, or 0 when it is not known or not needed. The callback sets it before it
+	// starts the goroutine that reads it.
+	frameTimeStamp float64
 
 	graphicsDriver graphicsdriver.Graphics
 
@@ -433,24 +439,25 @@ func (u *UserInterface) setGameEnded() {
 	u.gameEnded = true
 }
 
-// tooEarlyForMaxFPS reports whether this animation frame comes too soon after the last one that
-// was drawn for the value of SetMaxFPS. A frame that is not drawn costs nothing, because the browser
-// keeps showing the canvas as it is.
+// tooEarlyForMaxFPS reports whether the animation frame with the time stamp ts, in milliseconds,
+// comes too soon after the last one that was drawn for the value of SetMaxFPS. A frame that is not
+// drawn costs nothing, because the browser keeps showing the canvas as it is.
 //
-// The animation frames follow the refreshes of the display. A frame is drawn once three quarters
-// of the period of the limit have passed, so that a refresh that comes a little early does not
-// change the rhythm.
-func (u *UserInterface) tooEarlyForMaxFPS() bool {
+// The time stamps of the animation frames are those of the refreshes of the display, so they are
+// even where the times at which the callbacks run are not. A frame is drawn when the period of the
+// limit has passed, less a margin that is smaller than the refresh of any usual display. A time
+// stamp of 0 means that there is none, as for the first frame, and that frame is drawn.
+func (u *UserInterface) tooEarlyForMaxFPS(ts float64) bool {
 	fps := u.MaxFPS()
-	if fps <= 0 || u.FPSMode() != FPSModeVsyncOn {
-		u.lastFrameForMaxFPS = time.Time{}
+	if fps <= 0 || u.FPSMode() != FPSModeVsyncOn || ts <= 0 {
+		u.lastFrameForMaxFPS = 0
 		return false
 	}
-	now := time.Now()
-	if !u.lastFrameForMaxFPS.IsZero() && now.Sub(u.lastFrameForMaxFPS) < time.Second/time.Duration(fps)*3/4 {
+	const marginInMilliseconds = 3
+	if u.lastFrameForMaxFPS > 0 && ts-u.lastFrameForMaxFPS < 1000/float64(fps)-marginInMilliseconds {
 		return true
 	}
-	u.lastFrameForMaxFPS = now
+	u.lastFrameForMaxFPS = ts
 	return false
 }
 
@@ -467,6 +474,7 @@ func (u *UserInterface) loopGame() error {
 	g, ctx := errgroup.WithContext(stdcontext.Background())
 
 	var cf js.Func
+	timeline := document.Get("timeline")
 	// call calls cf with no receiver and no arguments.
 	var call js.Value
 	f := func() error {
@@ -476,7 +484,7 @@ func (u *UserInterface) loopGame() error {
 		if err := u.error(); err != nil {
 			return err
 		}
-		if u.needsUpdate() && !u.tooEarlyForMaxFPS() {
+		if u.needsUpdate() && !u.tooEarlyForMaxFPS(u.frameTimeStamp) {
 			suspended, err := u.update()
 			if err != nil {
 				return err
@@ -501,6 +509,15 @@ func (u *UserInterface) loopGame() error {
 	// TODO: Should cf be released after the game ends?
 	cf = js.FuncOf(func(this js.Value, args []js.Value) any {
 		// f can be blocked but callbacks must not be blocked. Create a goroutine (#1161).
+		// requestAnimationFrame gives the time stamp of the frame, but call drops the arguments.
+		// The document's timeline has the same time stamp during the callbacks of an animation
+		// frame. It is read only when SetMaxFPS needs it. setTimeout has no time stamp.
+		u.frameTimeStamp = 0
+		if u.MaxFPS() > 0 && u.FPSMode() == FPSModeVsyncOn && timeline.Truthy() {
+			if t := timeline.Get("currentTime"); t.Type() == js.TypeNumber {
+				u.frameTimeStamp = t.Float()
+			}
+		}
 		g.Go(f)
 		return nil
 	})

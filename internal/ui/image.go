@@ -59,6 +59,9 @@ type Image struct {
 	width  int
 	height int
 
+	// imageType is the type of the image, which tells whether it is the final screen.
+	imageType atlas.ImageType
+
 	// id determines the order to lock mu among multiple images.
 	id int64
 
@@ -84,6 +87,7 @@ func (u *UserInterface) NewImage(width, height int, imageType atlas.ImageType) *
 		mipmap:    mipmap.New(width, height, imageType),
 		width:     width,
 		height:    height,
+		imageType: imageType,
 		id:        lastImageID.Add(1),
 		lastBlend: graphicsdriver.BlendSourceOver,
 	}
@@ -132,6 +136,11 @@ func (l *imagesLocker) unlock() {
 	for _, img := range slices.Backward(l.imgs[:l.count]) {
 		img.mu.Unlock()
 	}
+}
+
+// IsScreen reports whether the image is the final screen.
+func (i *Image) IsScreen() bool {
+	return i.imageType == atlas.ImageTypeScreen
 }
 
 func (i *Image) Deallocate() {

@@ -46,6 +46,10 @@ import (
 	"time"
 )
 
+// presentationTimeAuto is NATIVE_WINDOW_TIMESTAMP_AUTO, with which the system stamps a buffer by
+// itself.
+const presentationTimeAuto = -1 << 63
+
 // paceNext is the time on the monotonic clock, in nanoseconds, at which the last frame is to be
 // shown, or 0 when frames are not paced. Only the thread that renders uses it.
 var paceNext int64
@@ -61,6 +65,11 @@ var paceNext int64
 func (u *UserInterface) PaceFrame() {
 	fps := u.MaxFPS()
 	if fps <= 0 {
+		if paceNext != 0 {
+			// The time stays with the window until it is changed, so it is given back to the
+			// system, which then stamps every buffer when it is queued.
+			C.ebitenPresentAt(C.int64_t(presentationTimeAuto))
+		}
 		paceNext = 0
 		return
 	}
