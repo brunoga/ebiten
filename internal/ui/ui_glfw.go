@@ -1029,7 +1029,7 @@ func (u *glfwBackend) initOnMainThread(options *RunOptions) (err error) {
 		return err
 	}
 	u.graphicsDriver = g
-	if _, ok := g.(vsyncIntervalSetter); ok {
+	if _, ok := g.(vsyncIntervalSetter); ok && isVsyncIntervalReliable() {
 		u.maxFPSAvailable.Store(true)
 	}
 	if _, ok := g.(maxFPSSetter); ok {

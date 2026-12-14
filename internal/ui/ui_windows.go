@@ -388,3 +388,8 @@ func (u *glfwBackend) syncLockKeysFromOS() {
 
 	u.input.setLockKeys(NewLockKeyStateFromBool(caps), NewLockKeyStateFromBool(num))
 }
+
+// isVsyncIntervalReliable reports whether the graphics driver keeps to the interval of SetMaxFPS.
+func isVsyncIntervalReliable() bool {
+	return true
+}
