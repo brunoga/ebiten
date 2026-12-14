@@ -465,6 +465,17 @@ func (c *context) drawGameToScreen(graphicsDriver graphicsdriver.Graphics, ui *U
 	if c.offscreen.width != c.screen.width || c.offscreen.height != c.screen.height {
 		return false, false, nil
 	}
+	// A virtual keyboard shifts the offscreen on the screen, so that it does not cover the text
+	// that is edited. There is no offscreen to shift here.
+	if c.virtualKeyboardOffsetY != 0 {
+		return false, false, nil
+	}
+	// The request to clear the screen goes to the driver at once, and the drawings of the game
+	// go through the command queue. Only with vsync are all commands of the frame before
+	// executed when this frame begins, so that the request cannot reach a drawing of that frame.
+	if ui.FPSMode() != FPSModeVsyncOn {
+		return false, false, nil
+	}
 	clearer, ok := graphicsDriver.(screenClearer)
 	if !ok {
 		return false, false, nil

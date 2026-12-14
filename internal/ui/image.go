@@ -136,6 +136,11 @@ func (l *imagesLocker) unlock() {
 	}
 }
 
+// IsScreen reports whether the image is the final screen.
+func (i *Image) IsScreen() bool {
+	return i.imageType == atlas.ImageTypeScreen
+}
+
 func (i *Image) Deallocate() {
 	i.mu.Lock()
 	defer i.mu.Unlock()

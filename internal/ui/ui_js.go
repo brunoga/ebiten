@@ -87,8 +87,9 @@ func driverCursorShapeToCSSCursor(cursor CursorShape) string {
 }
 
 type userInterfaceImpl struct {
-	// lastFrameForMaxFPS is when the last frame was drawn while SetMaxFPS limits the frames.
-	lastFrameForMaxFPS time.Time
+	// lastFrameForMaxFPS is the time stamp, in milliseconds, of the last animation frame that was
+	// drawn while SetMaxFPS limits the frames, or 0.
+	lastFrameForMaxFPS float64
 
 	graphicsDriver graphicsdriver.Graphics
 
@@ -376,24 +377,25 @@ func (u *UserInterface) needsUpdate() bool {
 	return false
 }
 
-// tooEarlyForMaxFPS reports whether this animation frame comes too soon after the last one that
-// was drawn for the value of SetMaxFPS. A frame that is not drawn costs nothing, because the browser
-// keeps showing the canvas as it is.
+// tooEarlyForMaxFPS reports whether the animation frame with the time stamp ts, in milliseconds,
+// comes too soon after the last one that was drawn for the value of SetMaxFPS. A frame that is not
+// drawn costs nothing, because the browser keeps showing the canvas as it is.
 //
-// The animation frames follow the refreshes of the display. A frame is drawn once three quarters
-// of the period of the limit have passed, so that a refresh that comes a little early does not
-// change the rhythm.
-func (u *UserInterface) tooEarlyForMaxFPS() bool {
+// The time stamps of the animation frames are those of the refreshes of the display, so they are
+// even where the times at which the callbacks run are not. A frame is drawn when the period of the
+// limit has passed, less a margin that is smaller than the refresh of any usual display. A time
+// stamp of 0 means that there is none, as for the first frame, and that frame is drawn.
+func (u *UserInterface) tooEarlyForMaxFPS(ts float64) bool {
 	fps := u.MaxFPS()
-	if fps <= 0 || u.fpsMode != FPSModeVsyncOn {
-		u.lastFrameForMaxFPS = time.Time{}
+	if fps <= 0 || u.fpsMode != FPSModeVsyncOn || ts <= 0 {
+		u.lastFrameForMaxFPS = 0
 		return false
 	}
-	now := time.Now()
-	if !u.lastFrameForMaxFPS.IsZero() && now.Sub(u.lastFrameForMaxFPS) < time.Second/time.Duration(fps)*3/4 {
+	const marginInMilliseconds = 3
+	if u.lastFrameForMaxFPS > 0 && ts-u.lastFrameForMaxFPS < 1000/float64(fps)-marginInMilliseconds {
 		return true
 	}
-	u.lastFrameForMaxFPS = now
+	u.lastFrameForMaxFPS = ts
 	return false
 }
 
@@ -408,12 +410,12 @@ func (u *UserInterface) loopGame() error {
 	resStopAudioCh := make(chan struct{})
 
 	var cf js.Func
-	f := func() {
+	f := func(ts float64) {
 		if err := u.error(); err != nil {
 			errCh <- err
 			return
 		}
-		if u.needsUpdate() && !u.tooEarlyForMaxFPS() {
+		if u.needsUpdate() && !u.tooEarlyForMaxFPS(ts) {
 			defer func() {
 				u.onceUpdateCalled = true
 			}()
@@ -439,12 +441,17 @@ func (u *UserInterface) loopGame() error {
 	// TODO: Should cf be released after the game ends?
 	cf = js.FuncOf(func(this js.Value, args []js.Value) any {
 		// f can be blocked but callbacks must not be blocked. Create a goroutine (#1161).
-		go f()
+		// requestAnimationFrame gives the time stamp of the frame, and setTimeout gives nothing.
+		var ts float64
+		if len(args) > 0 && args[0].Type() == js.TypeNumber {
+			ts = args[0].Float()
+		}
+		go f(ts)
 		return nil
 	})
 
 	// Call f asyncly since ch is used in f.
-	go f()
+	go f(0)
 
 	// Run another loop to watch suspended() as the above update function is never called when the tab is hidden.
 	// To check the document's visibility, visibilitychange event should usually be used. However, this event is

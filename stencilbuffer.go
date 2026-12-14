@@ -250,6 +250,22 @@ func doDrawTrianglesWithAntialias(dst *Image, vertices []Vertex, indices []uint3
 		}
 	}
 
+	// With a blend mode other than the regular alpha blending, the anti-aliasing reads the destination.
+	// The final screen cannot be read, which matters when the game draws into it, see
+	// RunGameOptions.DirectScreenRendering. The drawing is done without anti-aliasing there.
+	if uncommonBlend && dst.image.IsScreen() {
+		if dtOptions != nil {
+			op := *dtOptions
+			op.AntiAlias = false
+			dst.DrawTriangles32(vertices, indices, img, &op)
+		} else if dtsOptions != nil {
+			op := *dtsOptions
+			op.AntiAlias = false
+			dst.DrawTrianglesShader32(vertices, indices, shader, &op)
+		}
+		return
+	}
+
 	// Copy the current destination image for the blending, if the blend mode is not the regular alpha blending.
 	os1 := ensureOffscreenImage1(bounds).SubImage(bounds).(*Image)
 	if uncommonBlend {

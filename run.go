@@ -305,6 +305,7 @@ type RunGameOptions struct {
 	//   - The size that Layout or LayoutF returns, rounded up, is the size of the screen in pixels.
 	//   - The game does not implement [FinalScreenDrawer].
 	//   - No screenshot is requested by EBITENGINE_SCREENSHOT_KEY.
+	//   - Vsync is enabled, and no virtual keyboard shifts the screen.
 	//
 	// While it is in effect, the image given to [Game.Draw] behaves differently in these ways:
 	//
@@ -315,7 +316,8 @@ type RunGameOptions struct {
 	//     an old buffer instead, so a game should draw in every frame there, or turn the direct
 	//     rendering off with [SetDirectScreenRendering] while it leaves frames out.
 	//   - It cannot be read and cannot be the source of a drawing. [Image.At], [Image.ReadPixels]
-	//     and drawing from it or from a sub-image of it are not available.
+	//     and drawing from it or from a sub-image of it are not available. A drawing with AntiAlias
+	//     and a blend mode other than the regular alpha blending is done without anti-aliasing.
 	//
 	// The default (zero) value is false, which means that the game draws into the offscreen.
 	DirectScreenRendering bool
@@ -526,7 +528,12 @@ func IsFullscreen() bool {
 // on a display of 120 Hz as well. Draw is called once for each frame that is presented, so a game
 // need not leave frames out by itself to draw less often.
 //
-// SetMaxFPS works where [IsMaxFPSAvailable] reports true, and does nothing elsewhere.
+// The display keeps a frame for a whole number of its refreshes, the one that comes nearest to the
+// value. So 60 on a display of 144 Hz gives 72 frames a second, and 60 on a display of 75 Hz gives 75.
+// DirectX keeps a frame for four refreshes at most.
+//
+// SetMaxFPS works where [IsMaxFPSAvailable] reports true, and does nothing elsewhere. On X11 it also
+// needs a graphics driver that takes a swap interval, which almost all do.
 //
 // SetMaxFPS is concurrent-safe.
 func SetMaxFPS(fps int) {
