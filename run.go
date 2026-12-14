@@ -301,7 +301,7 @@ type RunGameOptions struct {
 	// DirectScreenRendering is a hint. It takes effect in the frames in which all of these hold,
 	// and Ebitengine uses the offscreen as usual in the others:
 	//
-	//   - The graphics library supports it (OpenGL and DirectX so far).
+	//   - The graphics library supports it (OpenGL, DirectX and Metal so far).
 	//   - The size that Layout or LayoutF returns, rounded up, is the size of the screen in pixels.
 	//   - The game does not implement [FinalScreenDrawer].
 	//   - No screenshot is requested by EBITENGINE_SCREENSHOT_KEY.
@@ -534,8 +534,8 @@ func SetMaxFPS(fps int) {
 }
 
 // IsMaxFPSAvailable reports whether the platform and the graphics library keep to the value of
-// [SetMaxFPS]. So far that is OpenGL on Linux and the BSDs, and Android. The answer is final once
-// the game runs.
+// [SetMaxFPS]. So far that is OpenGL on Linux and the BSDs, DirectX, Metal, Android and browsers.
+// The answer is final once the game runs.
 //
 // IsMaxFPSAvailable is concurrent-safe.
 func IsMaxFPSAvailable() bool {

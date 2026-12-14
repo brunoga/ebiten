@@ -21,6 +21,7 @@ import (
 	"math"
 	"runtime"
 	"slices"
+	"sync/atomic"
 	"unsafe"
 
 	"github.com/ebitengine/purego/objc"
@@ -38,6 +39,13 @@ var sel_supportsFamily = objc.RegisterName("supportsFamily:")
 
 type Graphics struct {
 	view view
+
+	// screenClear tells whether the game draws into the screen itself in this frame, and how the
+	// screen is cleared before it does. It is set from the game's goroutine and read where the
+	// commands are executed. screenLoad is true once the screen was cleared for such a frame, so
+	// that further render passes of the frame keep what is drawn.
+	screenClear atomic.Int32
+	screenLoad  bool
 
 	colorSpace color.ColorSpace
 
@@ -285,6 +293,10 @@ func (g *Graphics) flushCommandBufferIfNeeded(present bool) {
 
 	var presented bool
 	var drawableToPresentWithTransaction ca.MetalDrawable
+	if present {
+		// The next frame starts with a clear of the screen again.
+		g.screenLoad = false
+	}
 	if present && g.screenDrawable != (ca.MetalDrawable{}) {
 		if g.view.shouldPresentWithTransaction() {
 			// The drawable must be presented after the command buffer is committed and scheduled.
@@ -485,10 +497,24 @@ func (g *Graphics) draw(dst *Image, dstRegions []graphicsdriver.DstRegion, srcs 
 		var rpd mtl.RenderPassDescriptor
 		// Even though the destination pixels are not used, mtl.LoadActionDontCare might cause glitches
 		// (#1019). Always using mtl.LoadActionLoad is safe.
-		if dst.screen {
-			rpd.ColorAttachments[0].LoadAction = mtl.LoadActionClear
-		} else {
+		//
+		// When the game draws into the screen itself, the screen can get more than one render pass
+		// in a frame. Only the first of them clears it. See ClearScreenBeforeNextDraw.
+		var clearAlpha float64
+		switch {
+		case !dst.screen:
 			rpd.ColorAttachments[0].LoadAction = mtl.LoadActionLoad
+		case g.screenLoad:
+			rpd.ColorAttachments[0].LoadAction = mtl.LoadActionLoad
+		default:
+			rpd.ColorAttachments[0].LoadAction = mtl.LoadActionClear
+			switch g.screenClear.Swap(screenClearNone) {
+			case screenClearOpaque:
+				clearAlpha = 1
+				g.screenLoad = true
+			case screenClearTransparent:
+				g.screenLoad = true
+			}
 		}
 
 		// The store action should always be 'store' even for the screen (#1700).
@@ -499,7 +525,7 @@ func (g *Graphics) draw(dst *Image, dstRegions []graphicsdriver.DstRegion, srcs 
 			return nil
 		}
 		rpd.ColorAttachments[0].Texture = t
-		rpd.ColorAttachments[0].ClearColor = mtl.ClearColor{}
+		rpd.ColorAttachments[0].ClearColor = mtl.ClearColor{Alpha: clearAlpha}
 
 		g.ensureCommandBuffer()
 		g.rce = g.cb.RenderCommandEncoderWithDescriptor(rpd)
@@ -575,6 +601,28 @@ func (g *Graphics) DrawTriangles(dstID graphicsdriver.ImageID, srcIDs [graphics.
 	}
 
 	return nil
+}
+
+const (
+	screenClearNone int32 = iota
+	screenClearTransparent
+	screenClearOpaque
+)
+
+// ClearScreenBeforeNextDraw tells the driver that the next drawings into the screen come from the
+// game itself, and whether the screen is cleared to opaque black or to transparent black first.
+func (g *Graphics) ClearScreenBeforeNextDraw(opaque bool) {
+	if opaque {
+		g.screenClear.Store(screenClearOpaque)
+		return
+	}
+	g.screenClear.Store(screenClearTransparent)
+}
+
+// SetMaxFPS sets the most frames a second that are presented, or 0 for every refresh of the
+// display. It may be called from any goroutine.
+func (g *Graphics) SetMaxFPS(fps int) {
+	g.view.maxFPS.Store(int32(fps))
 }
 
 func (g *Graphics) SetVsyncEnabled(enabled bool) {
