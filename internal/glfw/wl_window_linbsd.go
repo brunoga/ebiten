@@ -595,7 +595,15 @@ func (w *Window) platformCreateWindowWayland(wndconfig *wndconfig, ctxconfig *ct
 		// would show a window that is meant to be hidden.
 		swapBuffers := w.context.swapBuffers
 		w.context.swapBuffers = func(window *Window) error {
+			// The lock keeps the main thread from hiding the window between the check and
+			// the swap. A swap after that would attach a buffer to a surface without a
+			// role, and showing the window again would be a protocol error.
+			window.platform.wl.swapMu.Lock()
+			defer window.platform.wl.swapMu.Unlock()
 			if !window.platform.wl.visible.Load() {
+				// Nothing paces a window that is not shown, so it waits here as long as
+				// a window that the compositor does not paint.
+				time.Sleep(wlFrameTimeout)
 				return nil
 			}
 			// The swap never waits inside the EGL library, which would
@@ -645,6 +653,12 @@ func (w *Window) platformDestroyWindowWayland() error {
 	if wl.textInput.focus == w {
 		wl.textInput.focus = nil
 		wl.textInput.enabled = false
+	}
+	if wl.touchWindow == w {
+		wl.touchWindow = nil
+	}
+	if wl.clipboard.dragWindow == w {
+		wl.clipboard.dragWindow = nil
 	}
 	if w.monitor != nil && w.monitor.window == w {
 		w.monitor.inputMonitorWindow(nil)
@@ -813,6 +827,9 @@ func (w *Window) platformHideWindowWayland() {
 	if !w.hasShell() {
 		return
 	}
+	// See the swap in platformCreateWindowWayland for the lock.
+	w.platform.wl.swapMu.Lock()
+	defer w.platform.wl.swapMu.Unlock()
 	w.destroyShellObjects()
 	// A commit without a buffer removes the content of the surface.
 	wlRequest(w.platform.wl.surface, wlSurfaceAttach, wlObject(0), wlInt(0), wlInt(0))
@@ -978,8 +995,15 @@ func handleEvents(timeout int) error {
 	// announces the intention to read, and fails while the queue of this
 	// thread still has events.
 	for wlDisplayPrepareRead(wl.display) != 0 {
-		if wlDisplayDispatchPending(wl.display) < 0 {
+		n := wlDisplayDispatchPending(wl.display)
+		if n < 0 {
 			return connectionLost()
+		}
+		// Events that another thread read from the socket were waiting in the queue. The
+		// caller asked to wait for events and now has some, so the rest is done without a
+		// wait.
+		if n > 0 {
+			timeout = 0
 		}
 	}
 
@@ -1050,11 +1074,15 @@ func handleEvents(timeout int) error {
 
 // connectionLost handles a fatal error of the display connection. The
 // connection cannot be used again, so every window is asked to close.
+//
+// It also returns an error. The functions that read events would otherwise
+// return at once from then on, and a program that handles the closing of its
+// windows itself would run on at full speed with nothing on the screen.
 func connectionLost() error {
 	for _, window := range _glfw.windows {
 		window.inputWindowCloseRequest()
 	}
-	return nil
+	return fmt.Errorf("glfw: wayland: the connection to the display was lost: %w", PlatformError)
 }
 
 func platformPollEventsWayland() error {

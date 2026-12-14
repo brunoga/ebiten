@@ -365,8 +365,16 @@ func readDataOffer(offer uintptr, mimeType string) (string, error) {
 	wl := &_glfw.platformWindow.wl
 
 	var fds [2]int
-	if err := unix.Pipe2(fds[:], unix.O_CLOEXEC|unix.O_NONBLOCK); err != nil {
+	// Only the end that this program reads must not block. The other end goes to the owner of
+	// the data, and a flag on it would travel with it: an owner that writes in a plain loop would
+	// get an error once the pipe is full and give up on a large text.
+	if err := unix.Pipe2(fds[:], unix.O_CLOEXEC); err != nil {
 		return "", fmt.Errorf("glfw: wayland: failed to create the data pipe: %v: %w", err, PlatformError)
+	}
+	if err := unix.SetNonblock(fds[0], true); err != nil {
+		_ = unix.Close(fds[0])
+		_ = unix.Close(fds[1])
+		return "", fmt.Errorf("glfw: wayland: failed to prepare the data pipe: %v: %w", err, PlatformError)
 	}
 	defer func() {
 		_ = unix.Close(fds[0])
