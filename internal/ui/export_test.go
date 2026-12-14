@@ -127,3 +127,7 @@ func (i *InputState) NextInputTime() InputTime {
 func (i *InputState) CopyAndReset(dst *InputState) {
 	i.copyAndReset(dst)
 }
+
+func VsyncInterval(maxFPS, refreshRate int) int {
+	return vsyncInterval(maxFPS, refreshRate)
+}

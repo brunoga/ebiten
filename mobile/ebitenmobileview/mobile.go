@@ -114,6 +114,8 @@ func Update() error {
 		}
 		return err
 	}
+	// The view presents the frame when this function returns.
+	ui.Get().PaceFrame()
 	return nil
 }
 

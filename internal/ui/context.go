@@ -137,6 +137,9 @@ func (c *context) updateFrame(graphicsDriver graphicsdriver.Graphics, outsideWid
 	if err != nil {
 		return err
 	}
+	if s, ok := graphicsDriver.(vsyncIntervalSetter); ok {
+		s.SetVsyncInterval(vsyncInterval(ui.MaxFPS(), ui.RefreshRate()))
+	}
 	if err := c.flushCommandsAndWait(needsSwapBuffers, present, graphicsDriver, ui.FPSMode() == FPSModeVsyncOn, ui.RefreshRate()); err != nil {
 		return err
 	}
@@ -492,6 +495,12 @@ func (c *context) drawGame(graphicsDriver graphicsdriver.Graphics, ui *UserInter
 	}
 
 	return true, nil
+}
+
+// vsyncIntervalSetter is a graphics driver that can present a frame for more than one refresh
+// of the display. See SetMaxFPS.
+type vsyncIntervalSetter interface {
+	SetVsyncInterval(interval int)
 }
 
 // screenClearer is a graphics driver that can clear the screen for real before the first drawing
