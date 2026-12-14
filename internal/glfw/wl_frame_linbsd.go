@@ -224,8 +224,8 @@ func (f *wlFramePacer) beforeSwap(w *Window) {
 	// be shown, and the compositor holds it back until then. Each frame
 	// gets a time one step after the frame before it. The first frame,
 	// and a frame after the program fell more than a step behind, start a
-	// new rhythm from now. The time is never more than a step ahead of now,
-	// so the program cannot run ahead of the display.
+	// new rhythm from now. The time is never much more than a step ahead of
+	// now, so the program cannot run ahead of the display.
 	if paced {
 		var ts unix.Timespec
 		_ = unix.ClockGettime(unix.CLOCK_MONOTONIC, &ts)
@@ -233,7 +233,10 @@ func (f *wlFramePacer) beforeSwap(w *Window) {
 		if f.target == 0 || f.target < now-step {
 			f.target = now
 		}
-		f.target = min(f.target+step, now+step)
+		// The callback of the frame before arrives when the compositor begins the refresh
+		// that shows it, which is up to one refresh before its time. So the lead may be a
+		// step and a refresh, or the rhythm would creep ahead by that much with every frame.
+		f.target = min(f.target+step, now+step+step/int64(n))
 		// The time is aimed at half a refresh before the one that is
 		// wanted, so that a small error of the clock does not move the
 		// frame to a neighbour.
