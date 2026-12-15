@@ -494,6 +494,14 @@ func (c *defaultContext) GetShaderi(shader uint32, pname uint32) int {
 
 }
 
+func (c *defaultContext) GetString(name uint32) string {
+	v := c.fnGetParameter.Invoke(name)
+	if v.Type() != js.TypeString {
+		return ""
+	}
+	return v.String()
+}
+
 func (c *defaultContext) GetUniformLocation(program uint32, name string) int32 {
 	location := c.fnGetUniformLocation.Invoke(c.programs.get(program), name)
 
