@@ -56,7 +56,8 @@ type Graphics struct {
 	nextShaderID graphicsdriver.ShaderID
 	shaders      map[graphicsdriver.ShaderID]*Shader
 
-	// drawCalled is true just after Draw is called. This holds true until WritePixels is called.
+	// drawCalled is true just after Draw is called. This holds true until WritePixels or NewImage
+	// waits for the draw commands.
 	drawCalled bool
 
 	// screenClear tells whether the next drawing into the screen starts with a clear.
@@ -170,6 +171,17 @@ func (g *Graphics) NewImage(width, height int) (graphicsdriver.Image, error) {
 	w := graphics.InternalImageSize(width)
 	h := graphics.InternalImageSize(height)
 	g.checkSize(w, h)
+
+	// On some drivers, creating a texture while draw commands are pending breaks later updates of the
+	// textures those commands render to: pixels written by glTexSubImage2D into a region that was
+	// rendered are not seen when the texture is used as a source (e.g. a PowerVR GPU on Android).
+	// This happened when an atlas was extended twice in a row.
+	// Wait for completion of the pending draw commands explicitly before creating a texture.
+	if g.drawCalled {
+		g.context.ctx.Finish()
+		g.drawCalled = false
+	}
+
 	t, err := g.context.newTexture(w, h)
 	if err != nil {
 		return nil, err
