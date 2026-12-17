@@ -407,7 +407,7 @@ type Vertex struct {
 
 var _ [0]byte = [unsafe.Sizeof(Vertex{}) - unsafe.Sizeof(float32(0))*graphics.VertexFloatCount]byte{}
 
-// A Vertex must have the layout of the internal vertex format, because DrawTrianglesShader32 copies
+// A Vertex must have the layout of the internal vertex format, because DrawTrianglesShader32 and DrawTriangles32 copy
 // the vertices as one block. Each pair of constants below fails to compile when a size or an offset
 // differs from the internal format, since a constant of type uint cannot be negative.
 const (
@@ -699,40 +699,7 @@ func (i *Image) DrawTriangles32(vertices []Vertex, indices []uint32, img *Image,
 	colorm, cr, cg, cb, ca := colorMToScale(options.ColorM.affineColorM())
 
 	vs := i.ensureTmpVertices(len(vertices) * graphics.VertexFloatCount)
-	dst := i
-	if options.ColorScaleMode == ColorScaleModeStraightAlpha {
-		// Avoid using `for i, v := range vertices` as adding `v` creates a copy from `vertices` unnecessarily on each loop (#3103).
-		for i := range vertices {
-			// Create a temporary slice to reduce boundary checks.
-			vs := vs[i*graphics.VertexFloatCount : i*graphics.VertexFloatCount+8]
-			dx, dy := dst.adjustPositionF32(vertices[i].DstX, vertices[i].DstY)
-			vs[0] = dx
-			vs[1] = dy
-			sx, sy := img.adjustPositionF32(vertices[i].SrcX, vertices[i].SrcY)
-			vs[2] = sx
-			vs[3] = sy
-			vs[4] = vertices[i].ColorR * vertices[i].ColorA * cr
-			vs[5] = vertices[i].ColorG * vertices[i].ColorA * cg
-			vs[6] = vertices[i].ColorB * vertices[i].ColorA * cb
-			vs[7] = vertices[i].ColorA * ca
-		}
-	} else {
-		// See comment above (#3103).
-		for i := range vertices {
-			// Create a temporary slice to reduce boundary checks.
-			vs := vs[i*graphics.VertexFloatCount : i*graphics.VertexFloatCount+8]
-			dx, dy := dst.adjustPositionF32(vertices[i].DstX, vertices[i].DstY)
-			vs[0] = dx
-			vs[1] = dy
-			sx, sy := img.adjustPositionF32(vertices[i].SrcX, vertices[i].SrcY)
-			vs[2] = sx
-			vs[3] = sy
-			vs[4] = vertices[i].ColorR * cr
-			vs[5] = vertices[i].ColorG * cg
-			vs[6] = vertices[i].ColorB * cb
-			vs[7] = vertices[i].ColorA * ca
-		}
-	}
+	fillTriangleVertices(vs, vertices, i, img, cr, cg, cb, ca, options.ColorScaleMode)
 
 	srcs := [graphics.ShaderSrcImageCount]*ui.Image{img.image}
 
@@ -754,6 +721,105 @@ func (i *Image) DrawTriangles32(vertices []Vertex, indices []uint32, img *Image,
 		skipMipmap = filter != builtinshader.FilterLinear
 	}
 	i.image.DrawTriangles(srcs, vs, indices, blend, i.adjustedBounds(), [graphics.ShaderSrcImageCount]image.Rectangle{img.adjustedBounds()}, shader.shader, i.tmpUniforms, skipMipmap)
+}
+
+// fillShaderVertices writes vertices into vs in the internal vertex format for DrawTrianglesShader32.
+func fillShaderVertices(vs []float32, vertices []Vertex, dst, src *Image) {
+	// A Vertex is twelve float32 values in the order of the internal vertex format,
+	// so the vertices are copied as one block. A game that draws a 3D scene sends tens of
+	// thousands of vertices in a frame, and copying them field by field took a large part
+	// of the frame on a slow CPU.
+	copy(vs, unsafe.Slice((*float32)(unsafe.Pointer(unsafe.SliceData(vertices))), len(vertices)*graphics.VertexFloatCount))
+	// The positions are shifted only when an image does not start at the origin,
+	// which is the case for a sub-image and for an image with a custom origin.
+	// They are shifted with a subtraction, as adjustPositionF32 does, so a position of -0 stays -0.
+	dx, dy := dst.positionOffsetF32()
+	var sx, sy float32
+	if src != nil {
+		sx, sy = src.positionOffsetF32()
+	}
+	if dx != 0 || dy != 0 || sx != 0 || sy != 0 {
+		for i := 0; i < len(vs); i += graphics.VertexFloatCount {
+			vs[i] -= dx
+			vs[i+1] -= dy
+			vs[i+2] -= sx
+			vs[i+3] -= sy
+		}
+	}
+}
+
+// fillTriangleVertices writes vertices into vs in the internal vertex format for DrawTriangles32.
+// The first eight values of each vertex have the same bits as converting the vertex with
+// adjustPositionF32 and multiplying its colors by the color scale, for every value but a signaling NaN.
+// The custom values are either left as they are or set to the vertex's custom values.
+// The built-in shaders do not read them.
+//
+// A game sends most of its triangles through DrawTriangles32, for text, vector paths and pictures,
+// and converting each vertex took a large part of a frame on a slow CPU.
+func fillTriangleVertices(vs []float32, vertices []Vertex, dst, src *Image, cr, cg, cb, ca float32, mode ColorScaleMode) {
+	// The offsets are the same for every vertex, so they are worked out once.
+	// A position is shifted with a subtraction, as adjustPositionF32 does.
+	dx, dy := dst.positionOffsetF32()
+	sx, sy := src.positionOffsetF32()
+
+	// When both images start at the origin and the color scale is 1, the conversion subtracts
+	// zeros and multiplies by ones. That leaves every value as it is, -0 included,
+	// so the values are copied as they are.
+	if dx == 0 && dy == 0 && sx == 0 && sy == 0 && cr == 1 && cg == 1 && cb == 1 && ca == 1 {
+		if mode == ColorScaleModePremultipliedAlpha {
+			// A Vertex is twelve float32 values in the order of the internal vertex format,
+			// so the vertices are copied as one block. On an ARM CPU this took less than half
+			// the time of a loop that copies the eight values of each vertex.
+			copy(vs, unsafe.Slice((*float32)(unsafe.Pointer(unsafe.SliceData(vertices))), len(vertices)*graphics.VertexFloatCount))
+			return
+		}
+		// A straight-alpha color still has to be multiplied by its alpha. A block copy and then a loop
+		// over the colors was not faster than this one loop.
+		// Avoid using `for i, v := range vertices` as adding `v` creates a copy from `vertices` unnecessarily on each loop (#3103).
+		for i := range vertices {
+			v := &vertices[i]
+			// Create a temporary slice to reduce boundary checks.
+			vs := vs[i*graphics.VertexFloatCount : i*graphics.VertexFloatCount+8]
+			vs[0] = v.DstX
+			vs[1] = v.DstY
+			vs[2] = v.SrcX
+			vs[3] = v.SrcY
+			vs[4] = v.ColorR * v.ColorA
+			vs[5] = v.ColorG * v.ColorA
+			vs[6] = v.ColorB * v.ColorA
+			vs[7] = v.ColorA
+		}
+		return
+	}
+
+	// Otherwise each value goes through the same operations as before, in the same order.
+	if mode == ColorScaleModeStraightAlpha {
+		for i := range vertices {
+			v := &vertices[i]
+			vs := vs[i*graphics.VertexFloatCount : i*graphics.VertexFloatCount+8]
+			vs[0] = v.DstX - dx
+			vs[1] = v.DstY - dy
+			vs[2] = v.SrcX - sx
+			vs[3] = v.SrcY - sy
+			vs[4] = v.ColorR * v.ColorA * cr
+			vs[5] = v.ColorG * v.ColorA * cg
+			vs[6] = v.ColorB * v.ColorA * cb
+			vs[7] = v.ColorA * ca
+		}
+		return
+	}
+	for i := range vertices {
+		v := &vertices[i]
+		vs := vs[i*graphics.VertexFloatCount : i*graphics.VertexFloatCount+8]
+		vs[0] = v.DstX - dx
+		vs[1] = v.DstY - dy
+		vs[2] = v.SrcX - sx
+		vs[3] = v.SrcY - sy
+		vs[4] = v.ColorR * cr
+		vs[5] = v.ColorG * cg
+		vs[6] = v.ColorB * cb
+		vs[7] = v.ColorA * ca
+	}
 }
 
 // DrawTrianglesShaderOptions represents options for DrawTrianglesShader.
@@ -949,29 +1015,7 @@ func (i *Image) DrawTrianglesShader32(vertices []Vertex, indices []uint32, shade
 	}
 
 	vs := i.ensureTmpVertices(len(vertices) * graphics.VertexFloatCount)
-	dst := i
-	src := options.Images[0]
-	// A Vertex is twelve float32 values in the order of the internal vertex format,
-	// so the vertices are copied as one block. A game that draws a 3D scene sends tens of
-	// thousands of vertices in a frame, and copying them field by field took a large part
-	// of the frame on a slow CPU.
-	copy(vs, unsafe.Slice((*float32)(unsafe.Pointer(unsafe.SliceData(vertices))), len(vertices)*graphics.VertexFloatCount))
-	// The positions are shifted only when an image does not start at the origin,
-	// which is the case for a sub-image and for an image with a custom origin.
-	// They are shifted with a subtraction, as adjustPositionF32 does, so a position of -0 stays -0.
-	dx, dy := dst.positionOffsetF32()
-	var sx, sy float32
-	if src != nil {
-		sx, sy = src.positionOffsetF32()
-	}
-	if dx != 0 || dy != 0 || sx != 0 || sy != 0 {
-		for i := 0; i < len(vs); i += graphics.VertexFloatCount {
-			vs[i] -= dx
-			vs[i+1] -= dy
-			vs[i+2] -= sx
-			vs[i+3] -= sy
-		}
-	}
+	fillShaderVertices(vs, vertices, i, options.Images[0])
 
 	var imgs [graphics.ShaderSrcImageCount]*ui.Image
 	var imgSize image.Point
