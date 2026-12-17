@@ -527,6 +527,8 @@ func (i *Image) drawTriangles(srcs [graphics.ShaderSrcImageCount]*Image, vertice
 
 	dx, dy := float32(r.Min.X), float32(r.Min.Y)
 
+	// An image that is not on an atlas starts at the origin of its texture,
+	// and then the vertices stay as they are.
 	var oxf, oyf float32
 	if srcs[0] != nil {
 		r := srcs[0].regionWithPadding()
