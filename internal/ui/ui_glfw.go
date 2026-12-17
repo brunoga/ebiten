@@ -124,6 +124,18 @@ type glfwBackend struct {
 	cachedCurrentMonitor     *Monitor
 	cachedCurrentMonitorTime int64
 
+	// windowMoveTarget is the position and the size in GLFW pixels and the monitor that the window
+	// is being moved to by moveWindow. A window manager might apply a move later (#4128). Until
+	// deadline passes, the window is treated as being there. The arrival of the window does not end
+	// it earlier, as an earlier move to the same position is not distinguishable. size is
+	// invalidSize when it is not known. monitor is nil when no move is pending.
+	windowMoveTarget struct {
+		pos      image.Point
+		size     image.Point
+		monitor  *Monitor
+		deadline time.Time
+	}
+
 	darwinInitOnce        sync.Once
 	showWindowOnce        sync.Once
 	bufferOnceSwappedOnce sync.Once
@@ -337,7 +349,7 @@ func (u *glfwBackend) setWindowMonitor(monitor *Monitor) error {
 	mwInGLFWPixels := int(math.Round(dipToGLFWPixel(mw, s)))
 	mhInGLFWPixels := int(math.Round(dipToGLFWPixel(mh, s)))
 	px, py := InitialWindowPosition(mwInGLFWPixels, mhInGLFWPixels, w, h)
-	if err := u.window.SetPos(mx+px, my+py); err != nil {
+	if err := u.moveWindow(mx+px, my+py, w, h, monitor); err != nil {
 		return err
 	}
 
@@ -629,6 +641,8 @@ func (u *glfwBackend) registerWindowCloseCallback() error {
 func (u *glfwBackend) registerWindowPosCallback() error {
 	if u.posCallback == nil {
 		u.posCallback = func(_ *glfw.Window, x, y int) {
+			// The window might be on another monitor now.
+			u.cachedCurrentMonitor = nil
 			f, err := u.isFullscreen()
 			if err != nil {
 				u.setError(err)
@@ -1656,6 +1670,11 @@ func (u *glfwBackend) setWindowSizeInDIP(width, height int, callSetSize bool) er
 // captureWindowPosToRestore must be called from the main thread.
 func (u *glfwBackend) captureWindowPosToRestore() error {
 	if u.windowToRestore.pos.X == invalidPos || u.windowToRestore.pos.Y == invalidPos {
+		// Restore the window to the position it is being moved to, if the move is still pending (#4128).
+		if pos, _, _, ok := u.pendingWindowMove(); ok {
+			u.windowToRestore.pos = pos
+			return nil
+		}
 		x, y, err := u.window.GetPos()
 		if err != nil {
 			return err
@@ -1663,6 +1682,39 @@ func (u *glfwBackend) captureWindowPosToRestore() error {
 		u.windowToRestore.pos = image.Pt(x, y)
 	}
 	return nil
+}
+
+// windowMoveTargetDuration is how long a window move is treated as pending.
+const windowMoveTargetDuration = time.Second
+
+// moveWindow moves the window to the position (x, y) in GLFW pixels on monitor.
+// width and height are the window size in GLFW pixels that the window has after the move, or
+// invalidSize if it is not known.
+//
+// moveWindow must be called from the main thread.
+func (u *glfwBackend) moveWindow(x, y int, width, height int, monitor *Monitor) error {
+	// Record the target before SetPos, as SetPos might invoke the position callback, which refers to it.
+	u.windowMoveTarget.pos = image.Pt(x, y)
+	u.windowMoveTarget.size = image.Pt(width, height)
+	u.windowMoveTarget.monitor = monitor
+	u.windowMoveTarget.deadline = time.Now().Add(windowMoveTargetDuration)
+	u.cachedCurrentMonitor = nil
+	return u.window.SetPos(x, y)
+}
+
+// pendingWindowMove returns the target of the last window move, if the move might not be applied yet.
+//
+// pendingWindowMove must be called from the main thread.
+func (u *glfwBackend) pendingWindowMove() (pos, size image.Point, monitor *Monitor, ok bool) {
+	t := &u.windowMoveTarget
+	if t.monitor == nil {
+		return image.Point{}, image.Point{}, nil, false
+	}
+	if time.Now().After(t.deadline) || !theMonitors.contains(t.monitor) {
+		t.monitor = nil
+		return image.Point{}, image.Point{}, nil, false
+	}
+	return t.pos, t.size, t.monitor, true
 }
 
 // setFullscreen must be called from the main thread.
@@ -1689,17 +1741,17 @@ func (u *glfwBackend) setFullscreen(fullscreen bool) error {
 			return err
 		}
 
-		if u.windowToRestore.pos.X == invalidPos || u.windowToRestore.pos.Y == invalidPos {
-			x, y, err := u.window.GetPos()
-			if err != nil {
-				return err
-			}
-			u.windowToRestore.pos = image.Pt(x, y)
+		if err := u.captureWindowPosToRestore(); err != nil {
+			return err
 		}
 
 		w, h, err := u.window.GetSize()
 		if err != nil {
 			return err
+		}
+		// Restore the window to the size it is being resized to, if the move is still pending (#4128).
+		if _, size, _, ok := u.pendingWindowMove(); ok && size.X != invalidSize && size.Y != invalidSize {
+			w, h = size.X, size.Y
 		}
 		m, err := u.currentMonitor()
 		if err != nil {
@@ -1754,7 +1806,14 @@ func (u *glfwBackend) setFullscreen(fullscreen bool) error {
 			return err
 		}
 		if !u.isNativeFullscreenAvailable() && m != nil {
-			if err := u.window.SetMonitor(nil, 0, 0, ww, wh, 0); err != nil {
+			// Give the position to restore, so that the window does not visit (0, 0) on the way.
+			// A window manager might apply the moves late, and the window would seem to be on
+			// another monitor in between (#4128).
+			x, y := 0, 0
+			if restorePos.X != invalidPos && restorePos.Y != invalidPos {
+				x, y = restorePos.X, restorePos.Y
+			}
+			if err := u.window.SetMonitor(nil, x, y, ww, wh, 0); err != nil {
 				return err
 			}
 		}
@@ -1769,7 +1828,7 @@ func (u *glfwBackend) setFullscreen(fullscreen bool) error {
 	}
 
 	if restorePos.X != invalidPos && restorePos.Y != invalidPos {
-		if err := u.window.SetPos(restorePos.X, restorePos.Y); err != nil {
+		if err := u.moveWindow(restorePos.X, restorePos.Y, ww, wh, restoreMonitor); err != nil {
 			return err
 		}
 		// Dirty hack for macOS (#703). Rendering doesn't work correctly with one SetPos, but
@@ -1824,6 +1883,23 @@ func (u *glfwBackend) minimumWindowWidth() (int, error) {
 //
 // currentMonitor must be called on the main thread.
 func (u *glfwBackend) currentMonitor() (*Monitor, error) {
+	if u.window != nil {
+		// In GLFW's fullscreen, the window is on the monitor GLFW has, even before a window manager
+		// applies it (#4128).
+		gm, err := u.window.GetMonitor()
+		if err != nil {
+			return nil, err
+		}
+		if gm != nil {
+			if m := theMonitors.monitorFromGLFWMonitor(gm); m != nil {
+				return m, nil
+			}
+		}
+	}
+	if _, _, m, ok := u.pendingWindowMove(); ok {
+		return m, nil
+	}
+
 	if u.cachedCurrentMonitor != nil && u.cachedCurrentMonitorTime > u.Tick()-int64(clock.TPS()) && theMonitors.contains(u.cachedCurrentMonitor) {
 		return u.cachedCurrentMonitor, nil
 	}
@@ -1859,15 +1935,10 @@ func (u *glfwBackend) currentMonitorImpl() (*Monitor, error) {
 	if err != nil {
 		return nil, err
 	}
-	// On fullscreen, shift the position slightly. Otherwise, a wrong monitor could be detected, as the position is on the edge (#2794).
-	f, err := u.isFullscreen()
-	if err != nil {
-		return nil, err
-	}
-	if f {
-		x++
-		y++
-	}
+	// Shift the position slightly. Otherwise, a wrong monitor could be detected when the position is on the edge,
+	// as on fullscreen (#2794), or before a window manager applies leaving fullscreen (#4128).
+	x++
+	y++
 	if m := theMonitors.monitorFromPosition(x, y); m != nil {
 		return m, nil
 	}
@@ -2123,7 +2194,12 @@ func (u *glfwBackend) setWindowPositionInDIP(x, y int, monitor *Monitor, callSet
 		// instead, as setWindowSizeInDIP does for the size.
 		u.windowToRestore.pos = image.Pt(px, py)
 	} else {
-		if err := u.window.SetPos(px, py); err != nil {
+		// Keep the size of a pending move, which might come from leaving fullscreen.
+		size := image.Pt(invalidSize, invalidSize)
+		if _, s, _, ok := u.pendingWindowMove(); ok {
+			size = s
+		}
+		if err := u.moveWindow(px, py, size.X, size.Y, monitor); err != nil {
 			return err
 		}
 	}
