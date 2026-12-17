@@ -224,17 +224,20 @@ func (i *Image) adjustPosition(x, y int) (int, int) {
 
 // adjustPositionF32 converts the position in the *ebiten.Image coordinate to the *ui.Image coordinate.
 func (i *Image) adjustPositionF32(x, y float32) (float32, float32) {
+	ox, oy := i.positionOffsetF32()
+	return x - ox, y - oy
+}
+
+// positionOffsetF32 returns the values that adjustPositionF32 subtracts from a position.
+// A caller that converts many positions works them out once and subtracts them itself.
+func (i *Image) positionOffsetF32() (float32, float32) {
 	if i.isSubImage() {
 		or := i.original.Bounds()
-		x -= float32(or.Min.X)
-		y -= float32(or.Min.Y)
-		return x, y
+		return float32(or.Min.X), float32(or.Min.Y)
 	}
 
 	r := i.Bounds()
-	x -= float32(r.Min.X)
-	y -= float32(r.Min.Y)
-	return x, y
+	return float32(r.Min.X), float32(r.Min.Y)
 }
 
 func (i *Image) adjustedBounds() image.Rectangle {
@@ -403,6 +406,38 @@ type Vertex struct {
 }
 
 var _ [0]byte = [unsafe.Sizeof(Vertex{}) - unsafe.Sizeof(float32(0))*graphics.VertexFloatCount]byte{}
+
+// A Vertex must have the layout of the internal vertex format, because DrawTrianglesShader32 copies
+// the vertices as one block. Each pair of constants below fails to compile when a size or an offset
+// differs from the internal format, since a constant of type uint cannot be negative.
+const (
+	_ = uint(unsafe.Sizeof(Vertex{})) - graphics.VertexFloatCount*4
+	_ = graphics.VertexFloatCount*4 - uint(unsafe.Sizeof(Vertex{}))
+	_ = uint(unsafe.Offsetof(Vertex{}.DstX)) - 0*4
+	_ = 0*4 - uint(unsafe.Offsetof(Vertex{}.DstX))
+	_ = uint(unsafe.Offsetof(Vertex{}.DstY)) - 1*4
+	_ = 1*4 - uint(unsafe.Offsetof(Vertex{}.DstY))
+	_ = uint(unsafe.Offsetof(Vertex{}.SrcX)) - 2*4
+	_ = 2*4 - uint(unsafe.Offsetof(Vertex{}.SrcX))
+	_ = uint(unsafe.Offsetof(Vertex{}.SrcY)) - 3*4
+	_ = 3*4 - uint(unsafe.Offsetof(Vertex{}.SrcY))
+	_ = uint(unsafe.Offsetof(Vertex{}.ColorR)) - 4*4
+	_ = 4*4 - uint(unsafe.Offsetof(Vertex{}.ColorR))
+	_ = uint(unsafe.Offsetof(Vertex{}.ColorG)) - 5*4
+	_ = 5*4 - uint(unsafe.Offsetof(Vertex{}.ColorG))
+	_ = uint(unsafe.Offsetof(Vertex{}.ColorB)) - 6*4
+	_ = 6*4 - uint(unsafe.Offsetof(Vertex{}.ColorB))
+	_ = uint(unsafe.Offsetof(Vertex{}.ColorA)) - 7*4
+	_ = 7*4 - uint(unsafe.Offsetof(Vertex{}.ColorA))
+	_ = uint(unsafe.Offsetof(Vertex{}.Custom0)) - 8*4
+	_ = 8*4 - uint(unsafe.Offsetof(Vertex{}.Custom0))
+	_ = uint(unsafe.Offsetof(Vertex{}.Custom1)) - 9*4
+	_ = 9*4 - uint(unsafe.Offsetof(Vertex{}.Custom1))
+	_ = uint(unsafe.Offsetof(Vertex{}.Custom2)) - 10*4
+	_ = 10*4 - uint(unsafe.Offsetof(Vertex{}.Custom2))
+	_ = uint(unsafe.Offsetof(Vertex{}.Custom3)) - 11*4
+	_ = 11*4 - uint(unsafe.Offsetof(Vertex{}.Custom3))
+)
 
 // Address represents a sampler address mode.
 type Address int
@@ -916,27 +951,26 @@ func (i *Image) DrawTrianglesShader32(vertices []Vertex, indices []uint32, shade
 	vs := i.ensureTmpVertices(len(vertices) * graphics.VertexFloatCount)
 	dst := i
 	src := options.Images[0]
-	// Avoid using `for i, v := range vertices` as adding `v` creates a copy from `vertices` unnecessarily on each loop (#3103).
-	for i := range vertices {
-		// Create a temporary slice to reduce boundary checks.
-		vs := vs[i*graphics.VertexFloatCount : i*graphics.VertexFloatCount+12]
-		dx, dy := dst.adjustPositionF32(vertices[i].DstX, vertices[i].DstY)
-		vs[0] = dx
-		vs[1] = dy
-		sx, sy := vertices[i].SrcX, vertices[i].SrcY
-		if src != nil {
-			sx, sy = src.adjustPositionF32(sx, sy)
+	// A Vertex is twelve float32 values in the order of the internal vertex format,
+	// so the vertices are copied as one block. A game that draws a 3D scene sends tens of
+	// thousands of vertices in a frame, and copying them field by field took a large part
+	// of the frame on a slow CPU.
+	copy(vs, unsafe.Slice((*float32)(unsafe.Pointer(unsafe.SliceData(vertices))), len(vertices)*graphics.VertexFloatCount))
+	// The positions are shifted only when an image does not start at the origin,
+	// which is the case for a sub-image and for an image with a custom origin.
+	// They are shifted with a subtraction, as adjustPositionF32 does, so a position of -0 stays -0.
+	dx, dy := dst.positionOffsetF32()
+	var sx, sy float32
+	if src != nil {
+		sx, sy = src.positionOffsetF32()
+	}
+	if dx != 0 || dy != 0 || sx != 0 || sy != 0 {
+		for i := 0; i < len(vs); i += graphics.VertexFloatCount {
+			vs[i] -= dx
+			vs[i+1] -= dy
+			vs[i+2] -= sx
+			vs[i+3] -= sy
 		}
-		vs[2] = sx
-		vs[3] = sy
-		vs[4] = vertices[i].ColorR
-		vs[5] = vertices[i].ColorG
-		vs[6] = vertices[i].ColorB
-		vs[7] = vertices[i].ColorA
-		vs[8] = vertices[i].Custom0
-		vs[9] = vertices[i].Custom1
-		vs[10] = vertices[i].Custom2
-		vs[11] = vertices[i].Custom3
 	}
 
 	var imgs [graphics.ShaderSrcImageCount]*ui.Image
