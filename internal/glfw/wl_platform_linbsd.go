@@ -7,6 +7,7 @@
 package glfw
 
 import (
+	"sync"
 	"sync/atomic"
 )
 
@@ -43,6 +44,8 @@ type wlWindowState struct {
 	// visible reports whether the window has its shell objects. The thread
 	// that swaps the buffers reads it.
 	visible atomic.Bool
+	// swapMu is held while the drawing thread swaps and while the main thread hides the window.
+	swapMu sync.Mutex
 
 	// The state from the last xdg_toplevel configure event that the
 	// xdg_surface configure event has applied.
