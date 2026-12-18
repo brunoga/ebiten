@@ -566,3 +566,8 @@ func (u *glfwBackend) setWindowColorModeImpl(mode colormode.ColorMode) error {
 	objc.ID(w).Send(sel_setAppearance, appearance)
 	return nil
 }
+
+// isVsyncIntervalReliable reports whether the graphics driver keeps to the interval of SetMaxFPS.
+func isVsyncIntervalReliable() bool {
+	return true
+}

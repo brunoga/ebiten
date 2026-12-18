@@ -111,6 +111,12 @@ func (v *view) presentDrawableWithTransaction(cb mtl.CommandBuffer, d ca.MetalDr
 }
 
 func (v *view) presentDrawable(cb mtl.CommandBuffer, d ca.MetalDrawable) {
+	if fps := v.maxFPS.Load(); fps > 0 {
+		// The frame before stays on the screen for nine tenths of the period, so the next refresh
+		// of the display after that shows this one.
+		cb.PresentDrawableAfterMinimumDuration(d, 0.9/float64(fps))
+		return
+	}
 	cb.PresentDrawable(d)
 }
 

@@ -178,6 +178,7 @@ type wlLibraryState struct {
 	touch                  uintptr // wl_touch
 	wmBase                 uintptr // xdg_wm_base
 	viewporter             uintptr // wp_viewporter
+	commitTimingManager    uintptr // wp_commit_timing_manager_v1
 	fractionalScaleManager uintptr // wp_fractional_scale_manager_v1
 	xdgOutputManager       uintptr // zxdg_output_manager_v1
 	cursorShapeManager     uintptr // wp_cursor_shape_manager_v1

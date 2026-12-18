@@ -194,6 +194,8 @@ func registryHandleGlobal(data, registry uintptr, name uint32, iface uintptr, ve
 		wlAddListener(wl.wmBase, wmBaseListener)
 	case "wp_viewporter":
 		wl.viewporter = wlBind(name, wpViewporterInterface.addr(), min(version, wpViewporterMaxVersion))
+	case "wp_commit_timing_manager_v1":
+		wl.commitTimingManager = wlBind(name, wpCommitTimingManagerInterface.addr(), min(version, wpCommitTimingManagerMaxVersion))
 	case "wp_fractional_scale_manager_v1":
 		wl.fractionalScaleManager = wlBind(name, wpFractionalScaleManagerInterface.addr(), min(version, wpFractionalScaleMaxVersion))
 	case "zxdg_output_manager_v1":
@@ -642,6 +644,9 @@ func platformTerminateWayland() error {
 	}
 	if wl.viewporter != 0 {
 		wlDestroyRequest(wl.viewporter, wpViewporterDestroy)
+	}
+	if wl.commitTimingManager != 0 {
+		wlDestroyRequest(wl.commitTimingManager, wpCommitTimingManagerDestroy)
 	}
 	if wl.wmBase != 0 {
 		wlDestroyRequest(wl.wmBase, xdgWmBaseDestroy)

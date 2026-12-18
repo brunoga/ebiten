@@ -124,6 +124,12 @@ const (
 	wpViewporterDestroy     = 0
 	wpViewporterGetViewport = 1
 
+	wpCommitTimingManagerDestroy  = 0
+	wpCommitTimingManagerGetTimer = 1
+
+	wpCommitTimerSetTimestamp = 0
+	wpCommitTimerDestroy      = 1
+
 	wpViewportDestroy        = 0
 	wpViewportSetDestination = 2
 
@@ -218,6 +224,7 @@ const (
 	xdgWmBaseMaxVersion             = 6
 	zxdgOutputManagerMaxVersion     = 3
 	wpViewporterMaxVersion          = 1
+	wpCommitTimingManagerMaxVersion = 1
 	wpFractionalScaleMaxVersion     = 1
 	wpCursorShapeManagerMaxVersion  = 1
 	wlSubcompositorMaxVersion       = 1
@@ -239,6 +246,8 @@ var (
 	xdgPopupInterface                  = new(wlInterface)
 	wpViewporterInterface              = new(wlInterface)
 	wpViewportInterface                = new(wlInterface)
+	wpCommitTimingManagerInterface     = new(wlInterface)
+	wpCommitTimerInterface             = new(wlInterface)
 	wpFractionalScaleManagerInterface  = new(wlInterface)
 	wpFractionalScaleInterface         = new(wlInterface)
 	zxdgOutputManagerInterface         = new(wlInterface)
@@ -406,6 +415,20 @@ func initWaylandProtocols() {
 			{"destroy", "", nil},
 			{"set_source", "ffff", nil},
 			{"set_destination", "ii", nil},
+		},
+		nil)
+
+	// commit-timing, from staging/commit-timing/commit-timing-v1.xml.
+	wpCommitTimingManagerInterface.define("wp_commit_timing_manager_v1", 1,
+		[]wlMessageSpec{
+			{"destroy", "", nil},
+			{"get_timer", "no", []uintptr{wpCommitTimerInterface.addr(), wlSurfaceInterface}},
+		},
+		nil)
+	wpCommitTimerInterface.define("wp_commit_timer_v1", 1,
+		[]wlMessageSpec{
+			{"set_timestamp", "uuu", nil},
+			{"destroy", "", nil},
 		},
 		nil)
 

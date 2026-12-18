@@ -18,6 +18,7 @@ package opengl
 
 import (
 	"fmt"
+	"sync/atomic"
 	"unsafe"
 
 	"github.com/hajimehoshi/ebiten/v2/internal/color"
@@ -41,10 +42,13 @@ type Presenter interface {
 }
 
 type Graphics struct {
-	state      openGLState
-	context    context
-	vsync      bool
-	colorSpace color.ColorSpace
+	state   openGLState
+	context context
+	vsync   bool
+	// vsyncInterval is the number of refreshes that one frame stays on the screen, or 0 for 1.
+	// Only some platforms use it.
+	vsyncInterval atomic.Int32
+	colorSpace    color.ColorSpace
 
 	nextImageID graphicsdriver.ImageID
 	images      map[graphicsdriver.ImageID]*Image
@@ -54,6 +58,11 @@ type Graphics struct {
 
 	// drawCalled is true just after Draw is called. This holds true until WritePixels is called.
 	drawCalled bool
+
+	// screenClear tells whether the next drawing into the screen starts with a clear.
+	// It is set from the game's goroutine and read where the commands are executed.
+	screenClear      atomic.Int32
+	screenClearColor [4]float32
 
 	uniformVariableNameCache map[int]string
 	textureVariableNameCache map[int]string
@@ -82,6 +91,22 @@ func newGraphics(ctx gl.Context, colorSpace color.ColorSpace) *Graphics {
 
 func (g *Graphics) ColorSpace() color.ColorSpace {
 	return g.colorSpace
+}
+
+const (
+	screenClearNone int32 = iota
+	screenClearTransparent
+	screenClearOpaque
+)
+
+// ClearScreenBeforeNextDraw makes the next drawing into the screen start with a clear,
+// to opaque black or to transparent black.
+func (g *Graphics) ClearScreenBeforeNextDraw(opaque bool) {
+	if opaque {
+		g.screenClear.Store(screenClearOpaque)
+		return
+	}
+	g.screenClear.Store(screenClearTransparent)
 }
 
 func (g *Graphics) Begin() error {
@@ -225,6 +250,22 @@ func (g *Graphics) DrawTriangles(dstID graphicsdriver.ImageID, srcIDs [graphics.
 	if err := destination.setViewport(); err != nil {
 		return err
 	}
+
+	// Clear the screen for real when it was asked for. glClear tells a tile-based GPU that the
+	// old content is not needed, which a drawing that happens to cover the screen cannot.
+	if destination.screen {
+		if c := g.screenClear.Swap(screenClearNone); c != screenClearNone {
+			w, h := destination.viewportSize()
+			g.context.ctx.Scissor(0, 0, int32(w), int32(h))
+			g.screenClearColor[3] = 0
+			if c == screenClearOpaque {
+				g.screenClearColor[3] = 1
+			}
+			// glClearBufferfv takes the color by a pointer, so it needs no call with
+			// floating-point arguments, unlike glClearColor.
+			g.context.ctx.ClearBufferfv(gl.COLOR, 0, g.screenClearColor[:])
+		}
+	}
 	g.context.blend(blend)
 
 	shader := g.shaders[shaderID]
@@ -274,10 +315,17 @@ func (g *Graphics) DrawTriangles(dstID graphicsdriver.ImageID, srcIDs [graphics.
 	}
 	g.uniformVars = g.uniformVars[:0]
 
+	_, dstHeight := destination.viewportSize()
 	for _, dstRegion := range dstRegions {
+		y := dstRegion.Region.Min.Y
+		if destination.screen {
+			// The Y direction is flipped for the final framebuffer, so the region is flipped
+			// as well. This matters only for a region that is not the whole screen.
+			y = dstHeight - dstRegion.Region.Max.Y
+		}
 		g.context.ctx.Scissor(
 			int32(dstRegion.Region.Min.X),
-			int32(dstRegion.Region.Min.Y),
+			int32(y),
 			int32(dstRegion.Region.Dx()),
 			int32(dstRegion.Region.Dy()),
 		)

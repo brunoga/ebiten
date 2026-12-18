@@ -34,6 +34,7 @@ type defaultContext struct {
 	fnBufferSubData            js.Value
 	fnCheckFramebufferStatus   js.Value
 	fnClear                    js.Value
+	fnClearBufferfv            js.Value
 	fnColorMask                js.Value
 	fnCompileShader            js.Value
 	fnCreateBuffer             js.Value
@@ -165,6 +166,7 @@ func NewDefaultContext(v js.Value) (Context, error) {
 		fnBufferSubData:            v.Get("bufferSubData").Call("bind", v),
 		fnCheckFramebufferStatus:   v.Get("checkFramebufferStatus").Call("bind", v),
 		fnClear:                    v.Get("clear").Call("bind", v),
+		fnClearBufferfv:            v.Get("clearBufferfv").Call("bind", v),
 		fnColorMask:                v.Get("colorMask").Call("bind", v),
 		fnCompileShader:            v.Get("compileShader").Call("bind", v),
 		fnCreateBuffer:             v.Get("createBuffer").Call("bind", v),
@@ -298,6 +300,11 @@ func (c *defaultContext) BufferSubData(target uint32, offset int, data []byte) {
 
 func (c *defaultContext) CheckFramebufferStatus(target uint32) uint32 {
 	return uint32(c.fnCheckFramebufferStatus.Invoke(target).Int())
+}
+
+func (c *defaultContext) ClearBufferfv(buffer uint32, drawbuffer int32, value []float32) {
+	arr := tmpFloat32ArrayFromFloat32Slice(len(value), value)
+	c.fnClearBufferfv.Invoke(buffer, drawbuffer, arr, 0)
 }
 
 func (c *defaultContext) Clear(mask uint32) {

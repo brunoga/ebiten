@@ -540,7 +540,9 @@ func (g *graphicsInfra) currentBackBufferIndex() (int, error) {
 	return int(g.swapChain4.GetCurrentBackBufferIndex()), nil
 }
 
-func (g *graphicsInfra) present(vsyncEnabled bool) error {
+// present presents the frame. With vsync, the frame stays on the screen for vsyncInterval refreshes
+// of the display, which DXGI takes from 1 to 4.
+func (g *graphicsInfra) present(vsyncEnabled bool, vsyncInterval int) error {
 	if g.swapChain == nil {
 		return fmt.Errorf("directx: swap chain must be initialized at present, but is not")
 	}
@@ -553,7 +555,7 @@ func (g *graphicsInfra) present(vsyncEnabled bool) error {
 	} else {
 		// Do actual rendering only when the screen is visible.
 		if vsyncEnabled {
-			syncInterval = 1
+			syncInterval = uint32(min(max(vsyncInterval, 1), 4))
 		} else if g.allowTearing {
 			flags |= _DXGI_PRESENT_ALLOW_TEARING
 		}
