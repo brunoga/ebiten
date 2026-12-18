@@ -457,6 +457,27 @@ func SetCursorMode(mode CursorModeType) {
 	ui.Get().SetCursorMode(ui.CursorMode(mode))
 }
 
+// SetFullscreenVideoModeSize sets the size in pixels of the video mode that the monitor is asked for
+// when the game enters fullscreen with SetFullscreen. Ebitengine chooses the closest video mode that
+// the monitor has, and the monitor gets its current video mode back when the fullscreen ends.
+// A width or a height of 0, the default, keeps the monitor's current video mode.
+//
+// Without it, a fullscreen game always has the size of the desktop. That is the right choice almost
+// everywhere, because the game can render at any size and Ebitengine scales the result. It is not
+// under Xwayland when the compositor shows X11 clients a desktop that is larger than the monitor,
+// as GNOME does with a fractional scale. A game then fills a window with more pixels than the monitor
+// has, and the compositor scales every frame down again. Xwayland emulates a change of the video mode
+// for the client that asks for it. It keeps the client's smaller buffer and lets the compositor scale
+// it in one step, so a game that asks for the monitor's real size renders exactly its pixels.
+//
+// SetFullscreenVideoModeSize affects the next SetFullscreen(true). It works on X11, including
+// Xwayland, and does nothing on the other platforms for now.
+//
+// SetFullscreenVideoModeSize is concurrent-safe.
+func SetFullscreenVideoModeSize(width, height int) {
+	ui.Get().SetFullscreenVideoModeSize(width, height)
+}
+
 // IsFullscreen reports whether the current mode is fullscreen or not.
 //
 // IsFullscreen always returns false on mobiles.

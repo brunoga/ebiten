@@ -1722,7 +1722,14 @@ func (u *glfwBackend) setFullscreen(fullscreen bool) error {
 			}
 
 			vm := m.videoMode
-			if err := u.window.SetMonitor(m.m, 0, 0, vm.Width, vm.Height, vm.RefreshRate); err != nil {
+			w, h := vm.Width, vm.Height
+			// The game can ask for a video mode other than the current one, see
+			// SetFullscreenVideoModeSize. GLFW chooses the closest mode that the monitor has
+			// and restores the current one when the fullscreen ends.
+			if fw, fh := int(u.fullscreenVideoModeWidth.Load()), int(u.fullscreenVideoModeHeight.Load()); fw > 0 && fh > 0 {
+				w, h = fw, fh
+			}
+			if err := u.window.SetMonitor(m.m, 0, 0, w, h, vm.RefreshRate); err != nil {
 				return err
 			}
 		}
