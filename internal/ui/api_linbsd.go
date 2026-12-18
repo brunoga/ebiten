@@ -22,6 +22,8 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+
+	"github.com/hajimehoshi/ebiten/v2/internal/glfw"
 )
 
 // This file binds the handful of libX11 and libXrandr functions that the X11
@@ -80,6 +82,12 @@ var (
 // whether libX11 is available; a false result indicates a pure Wayland session
 // with no X server.
 func ensureX11() bool {
+	// Only the X11 platform of glfw has an X11 display. Under Xwayland a
+	// program on the Wayland platform could open one, but nothing that it
+	// shows would be there.
+	if glfw.GetPlatform() != glfw.PlatformX11 {
+		return false
+	}
 	x11Once.Do(loadX11)
 	return x11Loaded
 }

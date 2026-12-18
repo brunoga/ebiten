@@ -48,12 +48,30 @@ func (u *UserInterface) ResetX11InputContextOnMainThread() {
 	_ = b.window.ResetInputContext()
 }
 
+// SetTextInputCursorRectOnMainThread tells the input method where the caret
+// is, as a rectangle in the window in native pixels, so that it can place
+// its candidate window. Only the Wayland platform uses it. On X11 the
+// textinput package places the candidate window through the X input
+// context.
+//
+// SetTextInputCursorRectOnMainThread must be called from the main thread.
+func (u *UserInterface) SetTextInputCursorRectOnMainThread(x, y, width, height int) {
+	b, ok := u.runningBackend().(*glfwBackend)
+	if !ok {
+		return
+	}
+	b.window.SetTextInputCursorRect(x, y, width, height)
+}
+
 // SetX11TextInputHandlersOnMainThread registers the handlers the textinput
 // package receives input method events with. onPreedit reports a composition
 // update, where selStartInBytes and selEndInBytes delimit the highlighted part
 // of text, and onCommit reports committed text. isActive is asked whether text
 // inputting is in progress, which decides whether a key press waits for the
 // input method to decline it. Any of them may be nil.
+//
+// The Wayland platform reports through the same handlers, from the
+// text-input protocol.
 //
 // The handlers are called from the main thread while events are processed.
 //

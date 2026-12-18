@@ -284,6 +284,10 @@ func (w *Window) ResetInputContext() error {
 	if !_glfw.initialized {
 		return NotInitialized
 	}
+	if _platform.id == PlatformWayland {
+		w.resetTextInputWayland()
+		return nil
+	}
 	if w.platform.ic == 0 {
 		return nil
 	}

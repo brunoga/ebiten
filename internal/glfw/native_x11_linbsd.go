@@ -38,7 +38,7 @@ func (w *Window) GetX11InputContext() (uintptr, error) {
 
 // GetGLXContext returns the GLXContext of the window.
 func (w *Window) GetGLXContext() (uintptr, error) {
-	if w.context.source != NativeContextAPI {
+	if w.context.source != NativeContextAPI || _platform.id != PlatformX11 {
 		return 0, fmt.Errorf("glfw: window has no GLX context: %w", NoWindowContext)
 	}
 	return w.context.platform.glx.handle, nil
@@ -46,7 +46,7 @@ func (w *Window) GetGLXContext() (uintptr, error) {
 
 // GetGLXWindow returns the GLXWindow of the window.
 func (w *Window) GetGLXWindow() (uintptr, error) {
-	if w.context.source != NativeContextAPI {
+	if w.context.source != NativeContextAPI || _platform.id != PlatformX11 {
 		return 0, fmt.Errorf("glfw: window has no GLX context: %w", NoWindowContext)
 	}
 	return uintptr(w.context.platform.glx.window), nil
@@ -54,6 +54,10 @@ func (w *Window) GetGLXWindow() (uintptr, error) {
 
 // SetX11SelectionString sets the X11 primary selection string.
 func SetX11SelectionString(str string) {
+	if _platform.id != PlatformX11 {
+		return
+	}
+
 	_glfw.platformWindow.primarySelectionString = str
 
 	xSetSelectionOwner(_glfw.platformWindow.display,
@@ -64,6 +68,10 @@ func SetX11SelectionString(str string) {
 
 // GetX11SelectionString gets the X11 primary selection string.
 func GetX11SelectionString() string {
+	if _platform.id != PlatformX11 {
+		return ""
+	}
+
 	str, _ := getSelectionString(_glfw.platformWindow.PRIMARY)
 	return str
 }
