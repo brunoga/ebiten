@@ -129,6 +129,9 @@ func (q *commandQueue) addFinalizer(f func()) {
 func (q *commandQueue) appendIndices(indices []uint32, offset uint32) {
 	n := len(q.indices)
 	q.indices = append(q.indices, indices...)
+	if offset == 0 {
+		return
+	}
 	for i := n; i < len(q.indices); i++ {
 		q.indices[i] += offset
 	}
