@@ -290,6 +290,38 @@ type RunGameOptions struct {
 	// The default (zero) value is false, which means that HiDPI is enabled.
 	DisableHiDPI bool
 
+	// DirectScreenRendering asks Ebitengine to let [Game.Draw] draw into the final screen
+	// instead of an offscreen that is copied to the screen afterwards.
+	//
+	// Without it, a frame has two rendering destinations, the offscreen and the screen.
+	// On a GPU that renders in tiles, such as the ones of most phones and single-board computers,
+	// every destination of the screen's size costs time whatever is drawn into it,
+	// so a game that fills the window anyway can save a large part of a frame.
+	//
+	// DirectScreenRendering is a hint. It takes effect in the frames in which all of these hold,
+	// and Ebitengine uses the offscreen as usual in the others:
+	//
+	//   - The graphics library supports it (OpenGL, DirectX and Metal so far).
+	//   - The size that Layout or LayoutF returns, rounded up, is the size of the screen in pixels.
+	//   - The game does not implement [FinalScreenDrawer].
+	//   - No screenshot is requested by EBITENGINE_SCREENSHOT_KEY.
+	//   - Vsync is enabled, and no virtual keyboard shifts the screen.
+	//
+	// While it is in effect, the image given to [Game.Draw] behaves differently in these ways:
+	//
+	//   - It is cleared before every frame, whatever [SetScreenClearedEveryFrame] says.
+	//     A game must draw everything in every frame in which it draws anything.
+	//   - A frame in which the game draws nothing is not shown on desktops, and the last frame stays
+	//     on the screen. A platform that presents every frame by itself, as Android does, may show
+	//     an old buffer instead, so a game should draw in every frame there, or turn the direct
+	//     rendering off with [SetDirectScreenRendering] while it leaves frames out.
+	//   - It cannot be read and cannot be the source of a drawing. [Image.At], [Image.ReadPixels]
+	//     and drawing from it or from a sub-image of it are not available. A drawing with AntiAlias
+	//     and a blend mode other than the regular alpha blending is done without anti-aliasing.
+	//
+	// The default (zero) value is false, which means that the game draws into the offscreen.
+	DirectScreenRendering bool
+
 	// ColorSpace indicates the color space of the screen.
 	//
 	// ColorSpace is available only with some graphics libraries (macOS Metal and WebGL so far).
@@ -376,6 +408,7 @@ func RunGameWithOptions(game Game, options *RunGameOptions) error {
 	// This is necessary to change the result of IsScreenTransparent.
 	screenTransparent.Store(op.ScreenTransparent)
 	g := newGameForUI(game, op.ScreenTransparent)
+	ui.Get().SetDirectScreenRendering(options != nil && options.DirectScreenRendering)
 
 	if err := ui.Get().Run(g, op); err != nil {
 		if errors.Is(err, Termination) {
@@ -485,6 +518,49 @@ func SetFullscreenVideoModeSize(width, height int) {
 // IsFullscreen is concurrent-safe.
 func IsFullscreen() bool {
 	return ui.Get().IsFullscreen()
+}
+
+// SetMaxFPS sets the most frames a second that the game is presented at while vsync is enabled.
+// 0, the default, means every refresh of the display.
+//
+// The display keeps each frame for as many of its refreshes as the value needs, so the frames come
+// at an even pace: with 30 on a display of 60 Hz every frame stays for two refreshes, and with 60
+// on a display of 120 Hz as well. Draw is called once for each frame that is presented, so a game
+// need not leave frames out by itself to draw less often.
+//
+// The display keeps a frame for a whole number of its refreshes, the one that comes nearest to the
+// value. So 60 on a display of 144 Hz gives 72 frames a second, and 60 on a display of 75 Hz gives 75.
+// DirectX keeps a frame for four refreshes at most.
+//
+// SetMaxFPS works where [IsMaxFPSAvailable] reports true, and does nothing elsewhere. On X11 it also
+// needs a graphics driver that takes a swap interval, which almost all do.
+//
+// SetMaxFPS is concurrent-safe.
+func SetMaxFPS(fps int) {
+	ui.Get().SetMaxFPS(fps)
+}
+
+// IsMaxFPSAvailable reports whether the platform and the graphics library keep to the value of
+// [SetMaxFPS]. So far that is OpenGL on Linux and the BSDs, DirectX, Metal, Android and browsers.
+// The answer is final once the game runs.
+//
+// IsMaxFPSAvailable is concurrent-safe.
+func IsMaxFPSAvailable() bool {
+	return ui.Get().IsMaxFPSAvailable()
+}
+
+// SetDirectScreenRendering changes [RunGameOptions.DirectScreenRendering] while the game runs.
+// The change holds from the next frame on.
+//
+// A game needs this when it cannot keep the rules of the direct rendering all the time.
+// For example, a game that leaves frames out to show 30 frames a second counts on the last frame
+// staying on the screen, which the offscreen gives on every platform and the direct rendering
+// does not: a platform that presents every frame by itself, as Android does, shows an old buffer
+// for a frame in which the game drew nothing.
+//
+// SetDirectScreenRendering is concurrent-safe.
+func SetDirectScreenRendering(enabled bool) {
+	ui.Get().SetDirectScreenRendering(enabled)
 }
 
 // SetFullscreen changes the current mode to fullscreen or not on desktops and browsers.

@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"sync/atomic"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -42,6 +43,14 @@ func (r *resourceWithSize) release() {
 }
 
 type graphics12 struct {
+	// screenClear tells whether the next drawing into the screen starts with a clear.
+	// It is set from the game's goroutine and read where the commands are executed.
+	// vsyncInterval is the number of refreshes of the display that one frame stays on the screen
+	// while vsync is enabled, or 0 for 1.
+	vsyncInterval atomic.Int32
+
+	screenClear atomic.Int32
+
 	debug              *_ID3D12Debug
 	dredEnabled        bool
 	device             *_ID3D12Device
@@ -875,7 +884,7 @@ func (g *graphics12) End(mode graphicsdriver.FlushMode) error {
 }
 
 func (g *graphics12) presentDesktop() error {
-	return g.graphicsInfra.present(g.vsyncEnabled)
+	return g.graphicsInfra.present(g.vsyncEnabled, int(g.vsyncInterval.Load()))
 }
 
 // FinishForcedFrame waits for a frame forced while the game loop is blocked (e.g. during a window
@@ -1229,8 +1238,24 @@ func (g *graphics12) removeShader(s *shader12) {
 	g.disposedShaders[g.frameIndex] = append(g.disposedShaders[g.frameIndex], s)
 }
 
+// SetVsyncInterval sets the number of refreshes of the display that one frame stays on the screen
+// while vsync is enabled. It may be called from any goroutine.
+func (g *graphics12) SetVsyncInterval(interval int) {
+	g.vsyncInterval.Store(int32(interval))
+}
+
 func (g *graphics12) SetVsyncEnabled(enabled bool) {
 	g.vsyncEnabled = enabled
+}
+
+// ClearScreenBeforeNextDraw makes the next drawing into the screen start with a clear,
+// to opaque black or to transparent black.
+func (g *graphics12) ClearScreenBeforeNextDraw(opaque bool) {
+	if opaque {
+		g.screenClear.Store(screenClearOpaque)
+		return
+	}
+	g.screenClear.Store(screenClearTransparent)
 }
 
 func (g *graphics12) NeedsClearingScreen() bool {
@@ -1302,6 +1327,20 @@ func (g *graphics12) DrawTriangles(dstID graphicsdriver.ImageID, srcs [graphics.
 
 	if err := dst.setAsRenderTarget(g.drawCommandList, g.device); err != nil {
 		return err
+	}
+	if dst.screen {
+		if c := g.screenClear.Swap(screenClearNone); c != screenClearNone {
+			rtv, err := g.rtvDescriptorHeap.GetCPUDescriptorHandleForHeapStart()
+			if err != nil {
+				return err
+			}
+			rtv.Offset(int32(g.backBufferIndex), g.rtvDescriptorSize)
+			var color [4]float32
+			if c == screenClearOpaque {
+				color[3] = 1
+			}
+			g.drawCommandList.ClearRenderTargetView(rtv, color, nil)
+		}
 	}
 
 	shader := g.shaders[shaderID]

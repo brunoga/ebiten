@@ -913,6 +913,12 @@ func (u *glfwBackend) initOnMainThread(options *RunOptions) error {
 		return err
 	}
 	u.graphicsDriver = g
+	if _, ok := g.(vsyncIntervalSetter); ok && isVsyncIntervalReliable() {
+		u.maxFPSAvailable.Store(true)
+	}
+	if _, ok := g.(maxFPSSetter); ok {
+		u.maxFPSAvailable.Store(true)
+	}
 	u.setGraphicsLibrary(lib)
 	u.graphicsDriver.SetTransparent(options.ScreenTransparent)
 

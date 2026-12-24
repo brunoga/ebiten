@@ -38,6 +38,7 @@ type defaultContext struct {
 	gpBufferSubData            uintptr
 	gpCheckFramebufferStatus   uintptr
 	gpClear                    uintptr
+	gpClearBufferfv            uintptr
 	gpColorMask                uintptr
 	gpCompileShader            uintptr
 	gpCreateProgram            uintptr
@@ -178,6 +179,11 @@ func (c *defaultContext) CheckFramebufferStatus(target uint32) uint32 {
 
 func (c *defaultContext) Clear(mask uint32) {
 	purego.SyscallN(c.gpClear, uintptr(mask))
+}
+
+func (c *defaultContext) ClearBufferfv(buffer uint32, drawbuffer int32, value []float32) {
+	purego.SyscallN(c.gpClearBufferfv, uintptr(buffer), uintptr(drawbuffer), uintptr(unsafe.Pointer(&value[0])))
+	runtime.KeepAlive(value)
 }
 
 func (c *defaultContext) ColorMask(red bool, green bool, blue bool, alpha bool) {
@@ -496,6 +502,7 @@ func (c *defaultContext) LoadFunctions() error {
 	c.gpBufferSubData = g.get("glBufferSubData")
 	c.gpCheckFramebufferStatus = g.get("glCheckFramebufferStatus")
 	c.gpClear = g.get("glClear")
+	c.gpClearBufferfv = g.get("glClearBufferfv")
 	c.gpColorMask = g.get("glColorMask")
 	c.gpCompileShader = g.get("glCompileShader")
 	c.gpCreateProgram = g.get("glCreateProgram")

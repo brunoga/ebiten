@@ -39,6 +39,9 @@ type Game interface {
 	UpdateInputState(fn func(*InputState))
 	Update() error
 	DrawOffscreen() error
+	// DrawScreen lets the game draw into the screen instead of the offscreen, when the game
+	// can do that in this frame, and reports whether it did.
+	DrawScreen() (bool, error)
 	DrawFinalScreen(scale, offsetX, offsetY float64)
 }
 
@@ -72,6 +75,10 @@ type context struct {
 	// created. The offscreen keeps its content across frames, but is recreated empty when
 	// the screen size changes, so this guards against presenting an empty (black) frame.
 	offscreenDrawn bool
+
+	// isScreenModified reports whether the game drew into the screen in the current frame.
+	// It is used only when the game draws into the screen instead of the offscreen.
+	isScreenModified bool
 
 	lastSwapBufferTime time.Time
 
@@ -115,6 +122,12 @@ func (c *context) updateFrame(graphicsDriver graphicsdriver.Graphics, outsideWid
 	needsSwapBuffers, err := c.updateFrameImpl(graphicsDriver, clock.UpdateFrame(), outsideWidth, outsideHeight, screenWidth, screenHeight, deviceScaleFactor, ui, false)
 	if err != nil {
 		return err
+	}
+	if s, ok := graphicsDriver.(vsyncIntervalSetter); ok {
+		s.SetVsyncInterval(vsyncInterval(ui.MaxFPS(), ui.RefreshRate()))
+	}
+	if s, ok := graphicsDriver.(maxFPSSetter); ok {
+		s.SetMaxFPS(ui.MaxFPS())
 	}
 	if err := c.flushCommandsAndWait(needsSwapBuffers && present, graphicsDriver, ui.FPSMode() == FPSModeVsyncOn, ui.RefreshRate()); err != nil {
 		return err
@@ -359,6 +372,12 @@ func (c *context) drawGame(graphicsDriver graphicsdriver.Graphics, ui *UserInter
 	// Even though updateCount == 0, the offscreen is cleared and Draw is called.
 	// Draw should not update the game state and then the screen should not be updated without Update, but
 	// users might want to process something at Draw with the time intervals of FPS.
+	if drawn, needSwapBuffers, err := c.drawGameToScreen(graphicsDriver, ui); err != nil {
+		return false, err
+	} else if drawn {
+		return needSwapBuffers, nil
+	}
+
 	if ui.IsScreenClearedEveryFrame() {
 		c.offscreen.clear()
 	}
@@ -414,6 +433,78 @@ func (c *context) drawGame(graphicsDriver graphicsdriver.Graphics, ui *UserInter
 	c.game.DrawFinalScreen(c.screenScaleAndOffsets())
 
 	return true, nil
+}
+
+// vsyncIntervalSetter is a graphics driver that can present a frame for more than one refresh
+// of the display. See SetMaxFPS.
+type vsyncIntervalSetter interface {
+	SetVsyncInterval(interval int)
+}
+
+// maxFPSSetter is a graphics driver that limits the frames a second by itself. See SetMaxFPS.
+type maxFPSSetter interface {
+	SetMaxFPS(fps int)
+}
+
+// screenClearer is a graphics driver that can clear the screen for real before the first drawing
+// of a frame into it. A tile-based GPU then need not load the old content of the screen.
+type screenClearer interface {
+	ClearScreenBeforeNextDraw(opaque bool)
+}
+
+// drawGameToScreen lets the game draw into the screen instead of the offscreen, when the game
+// asked for that and it is possible in this frame. It reports whether the frame is done this way.
+// See RunGameOptions.DirectScreenRendering in the ebiten package.
+func (c *context) drawGameToScreen(graphicsDriver graphicsdriver.Graphics, ui *UserInterface) (drawn, needSwapBuffers bool, err error) {
+	if !ui.directScreenRendering.Load() {
+		return false, false, nil
+	}
+	if c.screen == nil || c.offscreen == nil {
+		return false, false, nil
+	}
+	if c.offscreen.width != c.screen.width || c.offscreen.height != c.screen.height {
+		return false, false, nil
+	}
+	// A virtual keyboard shifts the offscreen on the screen, so that it does not cover the text
+	// that is edited. There is no offscreen to shift here.
+	if c.virtualKeyboardOffsetY != 0 {
+		return false, false, nil
+	}
+	// The request to clear the screen goes to the driver at once, and the drawings of the game
+	// go through the command queue. Only with vsync are all commands of the frame before
+	// executed when this frame begins, so that the request cannot reach a drawing of that frame.
+	if ui.FPSMode() != FPSModeVsyncOn {
+		return false, false, nil
+	}
+	clearer, ok := graphicsDriver.(screenClearer)
+	if !ok {
+		return false, false, nil
+	}
+
+	// The clear is harmless when the game cannot draw into the screen in this frame after all,
+	// because the screen is filled before the offscreen is copied to it.
+	// An opaque screen is cleared with opaque black, for the same reason as before the offscreen
+	// is copied to it (#3454).
+	clearer.ClearScreenBeforeNextDraw(!c.screenTransparent)
+
+	// The screen tells when the game draws into it.
+	c.isScreenModified = false
+	c.screen.modifyCallback = func() {
+		c.isScreenModified = true
+	}
+
+	drawn, err = c.game.DrawScreen()
+	if err != nil {
+		return false, false, err
+	}
+	if !drawn {
+		return false, false, nil
+	}
+
+	// A frame in which the game drew nothing is not shown, so the last frame stays on the screen.
+	// The offscreen is not in use, so the next frame that uses it starts from an empty one.
+	c.offscreenDrawn = false
+	return true, c.isScreenModified, nil
 }
 
 // layoutGame updates the game's layout for the given outside size, in device-independent pixels,

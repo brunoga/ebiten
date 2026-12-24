@@ -167,6 +167,9 @@ func (u *UserInterface) runMobile(game Game, options *RunOptions) (err error) {
 		return err
 	}
 	u.graphicsDriver = g
+	if _, ok := g.(maxFPSSetter); ok || runtime.GOOS == "android" {
+		u.maxFPSAvailable.Store(true)
+	}
 	u.setGraphicsLibrary(lib)
 	close(u.graphicsLibraryInitCh)
 

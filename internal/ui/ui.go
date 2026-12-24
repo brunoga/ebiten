@@ -84,8 +84,17 @@ type UserInterface struct {
 	graphicsLibrary           atomic.Int32
 	running                   atomic.Bool
 	terminated                atomic.Bool
-	tick                      atomic.Int64
-	inputTime                 atomic.Int64
+
+	// directScreenRendering is true when the game asked to draw into the screen instead of
+	// the offscreen where that is possible.
+	directScreenRendering atomic.Bool
+
+	// maxFPS is the most frames a second that the game is presented at, or 0 for every refresh
+	// of the display. maxFPSAvailable is true when the platform can keep to it.
+	maxFPS          atomic.Int32
+	maxFPSAvailable atomic.Bool
+	tick            atomic.Int64
+	inputTime       atomic.Int64
 
 	// preferredColorMode is the color mode the application prefers.
 	//
@@ -363,4 +372,39 @@ func (u *UserInterface) SetFullscreenVideoModeSize(width, height int) {
 	}
 	u.fullscreenVideoModeWidth.Store(int32(width))
 	u.fullscreenVideoModeHeight.Store(int32(height))
+}
+
+// SetDirectScreenRendering sets whether the game draws into the screen instead of the offscreen
+// where that is possible.
+func (u *UserInterface) SetDirectScreenRendering(direct bool) {
+	u.directScreenRendering.Store(direct)
+}
+
+// SetMaxFPS sets the most frames a second that the game is presented at. 0 means every refresh
+// of the display.
+func (u *UserInterface) SetMaxFPS(fps int) {
+	if fps < 0 {
+		fps = 0
+	}
+	u.maxFPS.Store(int32(fps))
+}
+
+// MaxFPS returns the most frames a second that the game is presented at, or 0.
+func (u *UserInterface) MaxFPS() int {
+	return int(u.maxFPS.Load())
+}
+
+// IsMaxFPSAvailable reports whether the platform keeps to the value of SetMaxFPS.
+func (u *UserInterface) IsMaxFPSAvailable() bool {
+	return u.maxFPSAvailable.Load()
+}
+
+// vsyncInterval returns the number of refreshes of a display with the given refresh rate that
+// one frame stays on the screen, so that the game is presented at most maxFPS times a second.
+func vsyncInterval(maxFPS, refreshRate int) int {
+	if maxFPS <= 0 || refreshRate <= 0 {
+		return 1
+	}
+	// A display of 59 or 61 Hz counts as one of 60 Hz.
+	return max(1, (refreshRate+maxFPS/2)/maxFPS)
 }
