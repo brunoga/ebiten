@@ -63,6 +63,7 @@ const (
 	PIXEL_UNPACK_BUFFER   = 0x88EC
 	READ_WRITE            = 0x88BA
 	RENDERBUFFER          = 0x8D41
+	RENDERER              = 0x1F01
 	RGBA                  = 0x1908
 	SCISSOR_TEST          = 0x0C11
 	SHORT                 = 0x1402
