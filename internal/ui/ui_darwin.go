@@ -263,6 +263,11 @@ func glfwMonitorSizeInGLFWPixels(m *glfw.Monitor) (int, int, error) {
 	return vm.Width, vm.Height, nil
 }
 
+// monitorDeviceScaleFactor returns the device scale factor of a monitor with the given content scale.
+func monitorDeviceScaleFactor(contentScale float32) float64 {
+	return float64(contentScale)
+}
+
 func dipFromGLFWPixel(x float64, scale float64) float64 {
 	// NOTE: On macOS, GLFW exposes the device independent coordinate system.
 	// Thus, the conversion functions are unnecessary,

@@ -133,6 +133,9 @@ func (t *textInputImpl) updateIMEState(bounds image.Rectangle) (discarded bool) 
 		if discard {
 			ui.Get().ResetX11InputContextOnMainThread()
 		}
+		// The Wayland platform has no X input context. Its input method
+		// gets the whole caret rectangle.
+		ui.Get().SetTextInputCursorRectOnMainThread(bounds.Min.X, bounds.Min.Y, bounds.Dx(), bounds.Dy())
 		ic := ui.Get().X11InputContextOnMainThread()
 		if ic == 0 {
 			return
