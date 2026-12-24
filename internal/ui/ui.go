@@ -77,6 +77,10 @@ type UserInterface struct {
 	err atomic.Pointer[error]
 
 	isScreenClearedEveryFrame atomic.Bool
+	// fullscreenVideoModeWidth and fullscreenVideoModeHeight are the size in pixels of the video mode
+	// that fullscreen asks the monitor for, or 0 for the monitor's current video mode.
+	fullscreenVideoModeWidth  atomic.Int32
+	fullscreenVideoModeHeight atomic.Int32
 	graphicsLibrary           atomic.Int32
 	running                   atomic.Bool
 	terminated                atomic.Bool
@@ -349,4 +353,14 @@ func (i InputTime) Tick() int64 {
 
 func (i InputTime) Subtick() int64 {
 	return int64(i & ((1 << inputTimeSubtickBits) - 1))
+}
+
+// SetFullscreenVideoModeSize sets the size in pixels of the video mode that fullscreen asks the monitor for.
+// A size of 0 means the monitor's current video mode.
+func (u *UserInterface) SetFullscreenVideoModeSize(width, height int) {
+	if width <= 0 || height <= 0 {
+		width, height = 0, 0
+	}
+	u.fullscreenVideoModeWidth.Store(int32(width))
+	u.fullscreenVideoModeHeight.Store(int32(height))
 }
