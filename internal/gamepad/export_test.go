@@ -20,6 +20,8 @@ import (
 
 var MotorMagnitude = motorMagnitude
 
+var AndroidAmplitude = androidAmplitude
+
 // nativeGamepadForTest is a gamepad backend whose reports a test supplies. Its axes and buttons
 // reuse the virtual backend, and it adds the hats and touch surfaces that a virtual gamepad never
 // has.
