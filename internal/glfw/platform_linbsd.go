@@ -149,10 +149,10 @@ func platformCandidates() (candidates []*platformFuncs, explicit bool, err error
 		return nil, false, fmt.Errorf("glfw: %s must be x11 or wayland, not %q: %w", platformEnvironmentVariable, value, PlatformError)
 	}
 
-	// A Wayland session usually has both variables. A program that was
-	// started from another place, such as an ssh shell, may only have the
-	// name of the display.
-	if os.Getenv("XDG_SESSION_TYPE") == "wayland" || os.Getenv("WAYLAND_DISPLAY") != "" {
+	// The name of the display decides. A program that was started from another place, such as
+	// an ssh shell, may have only that. A wrapper that keeps its programs on its own X server
+	// removes it, also in a session whose type is still wayland, and is to be obeyed.
+	if os.Getenv("WAYLAND_DISPLAY") != "" {
 		return []*platformFuncs{wlPlatformFuncs(), x11PlatformFuncs()}, false, nil
 	}
 	return []*platformFuncs{x11PlatformFuncs()}, false, nil

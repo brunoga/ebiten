@@ -42,7 +42,8 @@ func TestPlatformCandidates(t *testing.T) {
 		{name: "X11 session", sessionType: "x11", want: []int{x11}},
 		{name: "no session", want: []int{x11}},
 		{name: "Wayland session", sessionType: "wayland", waylandDisplay: "wayland-0", want: []int{wayland, x11}},
-		{name: "Wayland session type only", sessionType: "wayland", want: []int{wayland, x11}},
+		// A wrapper that keeps its programs on its own X server removes the name of the display.
+		{name: "Wayland session type only", sessionType: "wayland", want: []int{x11}},
 		{name: "Wayland display only", waylandDisplay: "wayland-0", want: []int{wayland, x11}},
 		{name: "X11 asked for in a Wayland session", request: "x11", sessionType: "wayland", waylandDisplay: "wayland-0", want: []int{x11}, wantExplicit: true},
 		{name: "Wayland asked for in an X11 session", request: "wayland", sessionType: "x11", want: []int{wayland}, wantExplicit: true},

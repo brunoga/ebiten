@@ -155,6 +155,9 @@ func (w *Window) shellSetSizeLimits(minWidth, minHeight, maxWidth, maxHeight int
 		}
 		return int32(size + extra)
 	}
+	// The drawing thread may commit the surface between two of these requests, and a minimum
+	// above the maximum is a protocol error. So the old maximum is lifted first.
+	wlRequest(w.platform.wl.xdgToplevel, xdgToplevelSetMaxSize, wlInt(0), wlInt(0))
 	wlRequest(w.platform.wl.xdgToplevel, xdgToplevelSetMinSize,
 		wlInt(grow(minWidth, left+right)), wlInt(grow(minHeight, top+bottom)))
 	wlRequest(w.platform.wl.xdgToplevel, xdgToplevelSetMaxSize,
@@ -248,6 +251,8 @@ func xdgDecorationHandleConfigure(data, xdgDecoration uintptr, mode uint32) {
 		// then draws the plain ones.
 		w.platform.wl.decoration.clientSide = mode == zxdgToplevelDecorationModeClientSide
 		w.updateDecorations()
+		// The limits include the decorations, which may have changed.
+		w.updateSizeLimits()
 		return
 	}
 }
