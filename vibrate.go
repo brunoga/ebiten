@@ -70,7 +70,14 @@ type VibrateGamepadOptions struct {
 
 // VibrateGamepad vibrates the specified gamepad with the specified options.
 //
-// VibrateGamepad does nothing on Android so far.
+// On Android, this line is required in the manifest setting to use VibrateGamepad:
+//
+//	<uses-permission android:name="android.permission.VIBRATE"/>
+//
+// On Android, StrongMagnitude and WeakMagnitude drive the two motors of a gamepad separately only when
+// the API Level is 31 or newer and the gamepad reports two vibrators. Otherwise the gamepad's single
+// vibrator runs at the larger of the two, and before API Level 26 the magnitudes are ignored.
+// VibrateGamepad does nothing on Android before API Level 16.
 //
 // On Windows, VibrateGamepad works only for XInput gamepads (e.g. Xbox controllers).
 // VibrateGamepad does nothing for DirectInput gamepads.

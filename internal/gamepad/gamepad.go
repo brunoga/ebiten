@@ -566,3 +566,16 @@ func motorMagnitude(magnitude float64) uint16 {
 	}
 	return uint16(magnitude * 0xffff)
 }
+
+// androidAmplitude converts a magnitude in the range 0 to 1 to an amplitude of Android's
+// VibrationEffect, which is in the range 1 to 255. It returns 0 for a motor that must stay still.
+// Out-of-range values are clamped and NaN is treated as 0.
+func androidAmplitude(magnitude float64) int {
+	if !(magnitude > 0) {
+		return 0
+	}
+	if magnitude >= 1 {
+		return 255
+	}
+	return max(1, int(magnitude*255))
+}
