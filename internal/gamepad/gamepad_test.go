@@ -69,6 +69,28 @@ func TestMotorMagnitude(t *testing.T) {
 	}
 }
 
+func TestAndroidAmplitude(t *testing.T) {
+	tests := []struct {
+		in   float64
+		want int
+	}{
+		{in: math.NaN(), want: 0},
+		{in: math.Inf(-1), want: 0},
+		{in: -1, want: 0},
+		{in: 0, want: 0},
+		{in: 0.001, want: 1},
+		{in: 0.5, want: 127},
+		{in: 1, want: 255},
+		{in: 2, want: 255},
+		{in: math.Inf(1), want: 255},
+	}
+	for _, test := range tests {
+		if got := gamepad.AndroidAmplitude(test.in); got != test.want {
+			t.Errorf("gamepad.AndroidAmplitude(%v): got: %d, want: %d", test.in, got, test.want)
+		}
+	}
+}
+
 func TestStandardLayoutQueryReadsOneReport(t *testing.T) {
 	const sdlID = "00000000000000000000000000009301"
 	if err := gamepaddb.Update([]byte(sdlID + ",Report Pad,leftx:+a0,lefttrigger:a1,\n")); err != nil {
