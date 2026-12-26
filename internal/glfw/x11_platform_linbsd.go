@@ -14,7 +14,7 @@ import (
 // This file is the Go translation of x11_platform_linbsd.h: the X11-specific
 // platform state embedded in the shared core's Window, Monitor, Cursor, and
 // library structs. The extension function fields are registered from the
-// dlopened extension libraries during platformInit, mirroring the C
+// dlopened extension libraries during platformInitX11, mirroring the C
 // implementation.
 
 type platformWindowState struct {

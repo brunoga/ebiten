@@ -41,10 +41,12 @@ const (
 // SmokeTestX11 exercises the purego foundation against a live X server: the
 // libX11 bindings, platform initialization including the fixed-arity
 // variadic XGetIMValues call, the X error handler callback, and the
-// fixed-arity variadic XCreateIC call. platformTerminate is not called, as
-// its GLX/EGL termination is not implemented yet.
+// fixed-arity variadic XCreateIC call. platformTerminateX11 is not called,
+// as its GLX/EGL termination is not implemented yet.
 func SmokeTestX11() error {
-	if err := platformInit(); err != nil {
+	// The shared core reaches the platform through the table.
+	_platform = x11PlatformFuncs()
+	if err := platformInitX11(); err != nil {
 		return err
 	}
 

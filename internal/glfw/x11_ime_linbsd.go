@@ -105,7 +105,7 @@ func (w *Window) SetInputMethodEnabled(enabled bool) error {
 	}
 	// The input context has the focus only while the window does. A window
 	// that gains it later hands it over on FocusIn.
-	if w.platformWindowFocused() {
+	if w.platformWindowFocusedX11() {
 		xSetICFocus(w.platform.ic)
 	}
 	return nil
