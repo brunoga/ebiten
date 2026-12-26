@@ -80,6 +80,21 @@ const (
 	wlShmPoolDestroy      = 1
 
 	wlBufferDestroy = 0
+
+	wlDataDeviceManagerCreateDataSource = 0
+	wlDataDeviceManagerGetDataDevice    = 1
+
+	wlDataSourceOffer   = 0
+	wlDataSourceDestroy = 1
+
+	wlDataDeviceSetSelection = 1
+	wlDataDeviceRelease      = 2
+
+	wlDataOfferAccept     = 0
+	wlDataOfferReceive    = 1
+	wlDataOfferDestroy    = 2
+	wlDataOfferFinish     = 3
+	wlDataOfferSetActions = 4
 )
 
 // Request opcodes of the protocol extensions.
@@ -147,6 +162,15 @@ const (
 	zwpRelativePointerManagerGetRelativePointer = 1
 
 	zwpRelativePointerDestroy = 0
+
+	zwpTextInputManagerDestroy      = 0
+	zwpTextInputManagerGetTextInput = 1
+
+	zwpTextInputDestroy            = 0
+	zwpTextInputEnable             = 1
+	zwpTextInputDisable            = 2
+	zwpTextInputSetCursorRectangle = 6
+	zwpTextInputCommit             = 7
 )
 
 // zwpPointerConstraintsLifetimePersistent asks for a pointer lock that the
@@ -198,9 +222,11 @@ const (
 	wpFractionalScaleMaxVersion     = 1
 	wpCursorShapeManagerMaxVersion  = 1
 	wlSubcompositorMaxVersion       = 1
+	wlDataDeviceManagerMaxVersion   = 3
 	wlShmMaxVersion                 = 1
 	zxdgDecorationManagerMaxVersion = 1
 	zwpPointerConstraintsMaxVersion = 1
+	zwpTextInputManagerMaxVersion   = 1
 	zwpRelativePointerMaxVersion    = 1
 	wpSinglePixelBufferMaxVersion   = 1
 )
@@ -229,6 +255,8 @@ var (
 	zwpConfinedPointerInterface        = new(wlInterface)
 	zwpRelativePointerManagerInterface = new(wlInterface)
 	zwpRelativePointerInterface        = new(wlInterface)
+	zwpTextInputManagerInterface       = new(wlInterface)
+	zwpTextInputInterface              = new(wlInterface)
 )
 
 // wlProtocolMemory refers to all the memory that the interfaces above point
@@ -511,5 +539,32 @@ func initWaylandProtocols() {
 		},
 		[]wlMessageSpec{
 			{"relative_motion", "uuffff", nil},
+		})
+
+	// text-input, from unstable/text-input/text-input-unstable-v3.xml.
+	zwpTextInputManagerInterface.define("zwp_text_input_manager_v3", 1,
+		[]wlMessageSpec{
+			{"destroy", "", nil},
+			{"get_text_input", "no", []uintptr{zwpTextInputInterface.addr(), wlSeatInterface}},
+		},
+		nil)
+	zwpTextInputInterface.define("zwp_text_input_v3", 1,
+		[]wlMessageSpec{
+			{"destroy", "", nil},
+			{"enable", "", nil},
+			{"disable", "", nil},
+			{"set_surrounding_text", "sii", nil},
+			{"set_text_change_cause", "u", nil},
+			{"set_content_type", "uu", nil},
+			{"set_cursor_rectangle", "iiii", nil},
+			{"commit", "", nil},
+		},
+		[]wlMessageSpec{
+			{"enter", "o", []uintptr{wlSurfaceInterface}},
+			{"leave", "o", []uintptr{wlSurfaceInterface}},
+			{"preedit_string", "?sii", nil},
+			{"commit_string", "?s", nil},
+			{"delete_surrounding_text", "uu", nil},
+			{"done", "u", nil},
 		})
 }

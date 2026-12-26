@@ -224,9 +224,18 @@ type wlLibraryState struct {
 	relativePointer        uintptr // zwp_relative_pointer_v1
 	lockedWindow           *Window
 
+	// The input method. See wl_textinput_linbsd.go.
+	textInput wlTextInput
+
 	// The touch point that acts as the pointer. See wl_touch_linbsd.go.
 	touchPointer touchPointer
 	touchWindow  *Window
+
+	// The clipboard. See wl_clipboard_linbsd.go.
+	clipboard wlClipboard
+	// The serial of the last input event, which a change of the clipboard
+	// must name.
+	inputSerial uint32
 
 	// The library that draws decorations on compositors that draw none.
 	libdecor libdecorState

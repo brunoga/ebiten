@@ -137,6 +137,11 @@ var (
 
 	wlCallbackInterface uintptr
 
+	wlDataDeviceManagerInterface uintptr
+	wlDataDeviceInterface        uintptr
+	wlDataSourceInterface        uintptr
+	wlDataOfferInterface         uintptr
+
 	wlSubcompositorInterface uintptr
 	wlSubsurfaceInterface    uintptr
 	wlShmInterface           uintptr
@@ -232,6 +237,10 @@ func loadWaylandLibraries() error {
 	data(&wlKeyboardInterface, "wl_keyboard_interface")
 	data(&wlTouchInterface, "wl_touch_interface")
 	data(&wlCallbackInterface, "wl_callback_interface")
+	data(&wlDataDeviceManagerInterface, "wl_data_device_manager_interface")
+	data(&wlDataDeviceInterface, "wl_data_device_interface")
+	data(&wlDataSourceInterface, "wl_data_source_interface")
+	data(&wlDataOfferInterface, "wl_data_offer_interface")
 	data(&wlSubcompositorInterface, "wl_subcompositor_interface")
 	data(&wlSubsurfaceInterface, "wl_subsurface_interface")
 	data(&wlShmInterface, "wl_shm_interface")

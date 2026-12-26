@@ -50,8 +50,6 @@ import (
 //     or libdecor draws, whose sizes are not known. It is exact for the
 //     plain decorations.
 //   - platformAppendVideoModesWayland lists the current mode only.
-//   - platformSetClipboardStringWayland and
-//     platformGetClipboardStringWayland, which need wl_data_device.
 
 // pixelsFromLogical converts a logical length to buffer pixels. The
 // fractional-scale protocol requires rounding half away from zero.
@@ -792,6 +790,10 @@ func (w *Window) platformDestroyWindowWayland() error {
 	if wl.lockedWindow == w {
 		unlockPointer()
 	}
+	if wl.textInput.focus == w {
+		wl.textInput.focus = nil
+		wl.textInput.enabled = false
+	}
 	if wl.touchWindow == w {
 		wl.touchWindow = nil
 		wl.touchPointer = touchPointer{}
@@ -799,6 +801,9 @@ func (w *Window) platformDestroyWindowWayland() error {
 	if wl.decorationFocus == w {
 		wl.decorationFocus = nil
 		wl.decorationEdge = wlDecorationEdgeNone
+	}
+	if wl.clipboard.dragWindow == w {
+		wl.clipboard.dragWindow = nil
 	}
 	if w.monitor != nil && w.monitor.window == w {
 		w.monitor.inputMonitorWindow(nil)
@@ -1344,12 +1349,4 @@ func setBufferScale(surface uintptr, scale int) {
 		return
 	}
 	wlRequest(surface, wlSurfaceSetBufferScale, wlInt(int32(scale)))
-}
-
-func platformSetClipboardStringWayland(str string) error {
-	return fmt.Errorf("%w: wayland: the clipboard is not supported yet", ErrPlatform)
-}
-
-func platformGetClipboardStringWayland() (string, error) {
-	return "", fmt.Errorf("%w: wayland: the clipboard is not supported yet", ErrPlatform)
 }

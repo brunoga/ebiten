@@ -284,6 +284,7 @@ func keyboardHandleKeymap(data, keyboard uintptr, format uint32, fd int32, size 
 
 func keyboardHandleEnter(data, keyboard uintptr, serial uint32, surface uintptr, keys uintptr) {
 	wl := &_glfw.platformWindow.wl
+	wl.inputSerial = serial
 	window := wl.windowsBySurface[surface]
 	if window == nil {
 		return
@@ -311,6 +312,7 @@ func keyboardHandleKey(data, keyboard uintptr, serial uint32, timestamp uint32, 
 	)
 
 	wl := &_glfw.platformWindow.wl
+	wl.inputSerial = serial
 	window := wl.keyboardFocus
 	if window == nil {
 		return
@@ -408,6 +410,7 @@ func pointerHandleButton(data, pointer uintptr, serial uint32, time uint32, butt
 	const statePressed = 1
 
 	wl := &_glfw.platformWindow.wl
+	wl.inputSerial = serial
 	window := wl.pointerFocus
 	if window == nil {
 		decorationPointerButton(serial, button, state == statePressed)

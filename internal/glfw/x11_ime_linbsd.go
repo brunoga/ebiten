@@ -96,6 +96,10 @@ func (w *Window) SetInputMethodEnabled(enabled bool) error {
 		return nil
 	}
 	w.platform.inputMethodDisabled = !enabled
+	if _platform.id == PlatformWayland {
+		updateTextInput()
+		return nil
+	}
 	if w.platform.ic == 0 {
 		return nil
 	}
@@ -331,6 +335,10 @@ func (w *Window) ResetInputContext() error {
 	if !_glfw.initialized {
 		return ErrNotInitialized
 	}
+	if _platform.id == PlatformWayland {
+		w.resetTextInputWayland()
+		return nil
+	}
 	if w.platform.ic == 0 {
 		return nil
 	}
@@ -368,6 +376,12 @@ var (
 func (w *Window) SetInputContextSpotLocation(x, y int) error {
 	if !_glfw.initialized {
 		return ErrNotInitialized
+	}
+	if _platform.id == PlatformWayland {
+		// The text-input protocol takes a rectangle, and the input method
+		// places its candidate window below it.
+		w.setTextInputCursorRectWayland(x, y, 1, 1)
+		return nil
 	}
 	if w.platform.ic == 0 {
 		return nil

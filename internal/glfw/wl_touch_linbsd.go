@@ -79,6 +79,7 @@ var touchListener = newWLListener(
 
 func touchHandleDown(data, touch uintptr, serial uint32, time uint32, surface uintptr, id int32, x, y int32) {
 	wl := &_glfw.platformWindow.wl
+	wl.inputSerial = serial
 
 	// A touch on a decoration is not a touch on the window. A touch on the
 	// title area of the plain decorations moves the window, as a press of
@@ -100,6 +101,7 @@ func touchHandleDown(data, touch uintptr, serial uint32, time uint32, surface ui
 
 func touchHandleUp(data, touch uintptr, serial uint32, time uint32, id int32) {
 	wl := &_glfw.platformWindow.wl
+	wl.inputSerial = serial
 	if !wl.touchPointer.up(id) {
 		return
 	}

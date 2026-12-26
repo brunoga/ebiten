@@ -37,6 +37,8 @@ func registryHandleGlobal(data, registry uintptr, name uint32, iface uintptr, ve
 		if wl.seat == 0 {
 			wl.seat = wlBind(name, wlSeatInterface, min(version, wlSeatMaxVersion))
 			wlAddListener(wl.seat, seatListener)
+			createDataDevice()
+			createTextInput()
 		}
 	case "wl_output":
 		addOutput(name, version)
@@ -53,10 +55,16 @@ func registryHandleGlobal(data, registry uintptr, name uint32, iface uintptr, ve
 		for _, monitor := range wl.outputs {
 			monitor.addXdgOutput()
 		}
+	case "wl_data_device_manager":
+		wl.clipboard.manager = wlBind(name, wlDataDeviceManagerInterface, min(version, wlDataDeviceManagerMaxVersion))
+		createDataDevice()
 	case "zwp_pointer_constraints_v1":
 		wl.pointerConstraints = wlBind(name, zwpPointerConstraintsInterface.addr(), min(version, zwpPointerConstraintsMaxVersion))
 	case "zwp_relative_pointer_manager_v1":
 		wl.relativePointerManager = wlBind(name, zwpRelativePointerManagerInterface.addr(), min(version, zwpRelativePointerMaxVersion))
+	case "zwp_text_input_manager_v3":
+		wl.textInput.manager = wlBind(name, zwpTextInputManagerInterface.addr(), min(version, zwpTextInputManagerMaxVersion))
+		createTextInput()
 	case "wl_subcompositor":
 		wl.subcompositor = wlBind(name, wlSubcompositorInterface, min(version, wlSubcompositorMaxVersion))
 	case "wl_shm":
@@ -171,8 +179,10 @@ func platformTerminateWayland() error {
 			wlProxyDestroy(wl.seat)
 		}
 	}
+	terminateTextInput()
 	terminateCursors()
 	terminateLibdecor()
+	terminateClipboard()
 	if wl.decorationManager != 0 {
 		wlDestroyRequest(wl.decorationManager, zxdgDecorationManagerDestroy)
 	}
@@ -228,6 +238,7 @@ func handleEvents(timeout int) error {
 	// These send requests, and libdecor may wait for the compositor in
 	// them, which must happen before this thread announces a read.
 	sendPendingUnfullscreen()
+	updateTextInput()
 
 	// The other threads of the process may read the display too, as the
 	// EGL library does when it swaps buffers. wl_display_prepare_read
