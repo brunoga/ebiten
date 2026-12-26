@@ -40,20 +40,71 @@ const (
 
 	wlRegistryBind = 0
 
+	wlCompositorCreateSurface = 0
+	wlCompositorCreateRegion  = 1
+
+	wlSurfaceDestroy         = 0
+	wlSurfaceAttach          = 1
+	wlSurfaceFrame           = 3
+	wlSurfaceSetOpaqueRegion = 4
+	wlSurfaceCommit          = 6
+	wlSurfaceSetBufferScale  = 8
+
+	wlRegionDestroy = 0
+	wlRegionAdd     = 1
+
 	wlOutputRelease = 0
 )
 
 // Request opcodes of the protocol extensions.
 const (
-	xdgWmBaseDestroy = 0
-	xdgWmBasePong    = 3
+	xdgWmBaseDestroy       = 0
+	xdgWmBaseGetXdgSurface = 2
+	xdgWmBasePong          = 3
+
+	xdgSurfaceDestroy      = 0
+	xdgSurfaceGetToplevel  = 1
+	xdgSurfaceAckConfigure = 4
+
+	xdgToplevelDestroy         = 0
+	xdgToplevelSetTitle        = 2
+	xdgToplevelSetAppID        = 3
+	xdgToplevelSetMaxSize      = 7
+	xdgToplevelSetMinSize      = 8
+	xdgToplevelSetMaximized    = 9
+	xdgToplevelUnsetMaximized  = 10
+	xdgToplevelSetFullscreen   = 11
+	xdgToplevelUnsetFullscreen = 12
+	xdgToplevelSetMinimized    = 13
+
+	wpViewporterDestroy     = 0
+	wpViewporterGetViewport = 1
+
+	wpViewportDestroy        = 0
+	wpViewportSetDestination = 2
+
+	wpFractionalScaleManagerDestroy            = 0
+	wpFractionalScaleManagerGetFractionalScale = 1
+
+	wpFractionalScaleDestroy = 0
 
 	zxdgOutputManagerDestroy      = 0
 	zxdgOutputManagerGetXdgOutput = 1
 
 	zxdgOutputDestroy = 0
+)
 
-	wpViewporterDestroy = 0
+// States in the array of the xdg_toplevel configure event.
+const (
+	xdgToplevelStateMaximized   = 1
+	xdgToplevelStateFullscreen  = 2
+	xdgToplevelStateResizing    = 3
+	xdgToplevelStateActivated   = 4
+	xdgToplevelStateTiledLeft   = 5
+	xdgToplevelStateTiledRight  = 6
+	xdgToplevelStateTiledTop    = 7
+	xdgToplevelStateTiledBottom = 8
+	xdgToplevelStateSuspended   = 9
 )
 
 // The highest version of each global that the platform binds. The listener
@@ -65,19 +116,22 @@ const (
 	xdgWmBaseMaxVersion         = 6
 	zxdgOutputManagerMaxVersion = 3
 	wpViewporterMaxVersion      = 1
+	wpFractionalScaleMaxVersion = 1
 )
 
 // The interfaces of the protocol extensions. initWaylandProtocols fills them.
 var (
-	xdgWmBaseInterface         = new(wlInterface)
-	xdgPositionerInterface     = new(wlInterface)
-	xdgSurfaceInterface        = new(wlInterface)
-	xdgToplevelInterface       = new(wlInterface)
-	xdgPopupInterface          = new(wlInterface)
-	wpViewporterInterface      = new(wlInterface)
-	wpViewportInterface        = new(wlInterface)
-	zxdgOutputManagerInterface = new(wlInterface)
-	zxdgOutputInterface        = new(wlInterface)
+	xdgWmBaseInterface                = new(wlInterface)
+	xdgPositionerInterface            = new(wlInterface)
+	xdgSurfaceInterface               = new(wlInterface)
+	xdgToplevelInterface              = new(wlInterface)
+	xdgPopupInterface                 = new(wlInterface)
+	wpViewporterInterface             = new(wlInterface)
+	wpViewportInterface               = new(wlInterface)
+	wpFractionalScaleManagerInterface = new(wlInterface)
+	wpFractionalScaleInterface        = new(wlInterface)
+	zxdgOutputManagerInterface        = new(wlInterface)
+	zxdgOutputInterface               = new(wlInterface)
 )
 
 // wlProtocolMemory refers to all the memory that the interfaces above point
@@ -245,6 +299,21 @@ func initWaylandProtocols() {
 			{"set_destination", "ii", nil},
 		},
 		nil)
+
+	// fractional-scale, from staging/fractional-scale/fractional-scale-v1.xml.
+	wpFractionalScaleManagerInterface.define("wp_fractional_scale_manager_v1", 1,
+		[]wlMessageSpec{
+			{"destroy", "", nil},
+			{"get_fractional_scale", "no", []uintptr{wpFractionalScaleInterface.addr(), wlSurfaceInterface}},
+		},
+		nil)
+	wpFractionalScaleInterface.define("wp_fractional_scale_v1", 1,
+		[]wlMessageSpec{
+			{"destroy", "", nil},
+		},
+		[]wlMessageSpec{
+			{"preferred_scale", "u", nil},
+		})
 
 	// xdg-output, from unstable/xdg-output/xdg-output-unstable-v1.xml.
 	zxdgOutputManagerInterface.define("zxdg_output_manager_v1", 3,

@@ -80,6 +80,9 @@ type platformWindowState struct {
 	// are accessed atomically.
 	syncValue     atomic.Uint64
 	syncRequested atomic.Bool
+
+	// The state of the window on the Wayland platform.
+	wl wlWindowState
 }
 
 type platformMonitorState struct {

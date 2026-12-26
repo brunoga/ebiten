@@ -15,6 +15,9 @@ func GetX11Display() (uintptr, error) {
 	if !_glfw.initialized {
 		return 0, ErrNotInitialized
 	}
+	if _platform.id != PlatformX11 {
+		return 0, fmt.Errorf("%w: the X11 platform is not in use", ErrPlatformUnavailable)
+	}
 	return _glfw.platformWindow.display, nil
 }
 
@@ -22,6 +25,9 @@ func GetX11Display() (uintptr, error) {
 func (m *Monitor) GetX11Adapter() (_RRCrtc, error) {
 	if !_glfw.initialized {
 		return 0, ErrNotInitialized
+	}
+	if _platform.id != PlatformX11 {
+		return 0, fmt.Errorf("%w: the X11 platform is not in use", ErrPlatformUnavailable)
 	}
 	return m.platform.crtc, nil
 }
@@ -31,6 +37,9 @@ func (m *Monitor) GetX11Monitor() (_RROutput, error) {
 	if !_glfw.initialized {
 		return 0, ErrNotInitialized
 	}
+	if _platform.id != PlatformX11 {
+		return 0, fmt.Errorf("%w: the X11 platform is not in use", ErrPlatformUnavailable)
+	}
 	return m.platform.output, nil
 }
 
@@ -39,6 +48,9 @@ func (w *Window) GetX11Window() (uintptr, error) {
 	if !_glfw.initialized {
 		return 0, ErrNotInitialized
 	}
+	if _platform.id != PlatformX11 {
+		return 0, fmt.Errorf("%w: the X11 platform is not in use", ErrPlatformUnavailable)
+	}
 	return uintptr(w.platform.handle), nil
 }
 
@@ -46,6 +58,9 @@ func (w *Window) GetX11Window() (uintptr, error) {
 func (w *Window) GetGLXContext() (uintptr, error) {
 	if !_glfw.initialized {
 		return 0, ErrNotInitialized
+	}
+	if _platform.id != PlatformX11 {
+		return 0, fmt.Errorf("%w: the X11 platform is not in use", ErrPlatformUnavailable)
 	}
 	if w.context.source != NativeContextAPI {
 		return 0, fmt.Errorf("%w: window has no GLX context", ErrNoWindowContext)
@@ -57,6 +72,9 @@ func (w *Window) GetGLXContext() (uintptr, error) {
 func (w *Window) GetGLXWindow() (uintptr, error) {
 	if !_glfw.initialized {
 		return 0, ErrNotInitialized
+	}
+	if _platform.id != PlatformX11 {
+		return 0, fmt.Errorf("%w: the X11 platform is not in use", ErrPlatformUnavailable)
 	}
 	if w.context.source != NativeContextAPI {
 		return 0, fmt.Errorf("%w: window has no GLX context", ErrNoWindowContext)

@@ -58,6 +58,9 @@ func removeOutput(name uint32) {
 			continue
 		}
 		wl.outputs = slices.Delete(wl.outputs, i, i+1)
+		for _, window := range _glfw.windows {
+			window.leaveOutput(monitor)
+		}
 		if monitor.platform.wl.registered {
 			monitor.platform.wl.registered = false
 			_ = inputMonitor(monitor, Disconnected, 0)

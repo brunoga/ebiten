@@ -37,6 +37,9 @@ func TestTerminateReportsQueuedErrors(t *testing.T) {
 	if os.Getenv("DISPLAY") == "" {
 		t.Skip("no DISPLAY is available")
 	}
+	// The test sends an X request, so it needs the X11 platform even in a
+	// Wayland session.
+	t.Setenv(glfw.PlatformEnvironmentVariable, "x11")
 	if err := glfw.Init(); err != nil {
 		t.Fatal(err)
 	}

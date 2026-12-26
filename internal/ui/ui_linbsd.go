@@ -122,8 +122,9 @@ func (u *glfwBackend) setOpenGLWindowHints() error {
 			return err
 		}
 		// Use GLX if the extension allows, or use EGL otherwise.
-		// Prefer GLX since EGL might not work well on Wayland (#3152).
-		if !isGLXExtensionForGL2Available() {
+		// Prefer GLX since EGL might not work well on Xwayland (#3152).
+		// The Wayland platform has no GLX.
+		if glfw.GetPlatform() == glfw.PlatformWayland || !isGLXExtensionForGL2Available() {
 			if err := glfw.WindowHint(glfw.ContextCreationAPI, glfw.EGLContextAPI); err != nil {
 				return err
 			}

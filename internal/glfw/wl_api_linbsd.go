@@ -28,11 +28,11 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// This file binds libwayland-client with purego. The C headers define most
-// requests as inline functions around the variadic wl_proxy_marshal_flags. A
-// variadic function cannot be called portably without cgo, so this file uses
-// wl_proxy_marshal_array_flags, which takes the arguments as an array of
-// union wl_argument.
+// This file binds libwayland-client and libwayland-egl with purego. The C
+// headers define most requests as inline functions around the variadic
+// wl_proxy_marshal_flags. A variadic function cannot be called portably
+// without cgo, so this file uses wl_proxy_marshal_array_flags, which takes the
+// arguments as an array of union wl_argument.
 
 // wlInterface mirrors struct wl_interface.
 type wlInterface struct {
@@ -104,10 +104,22 @@ var (
 	wlDisplayReadEvents      func(display uintptr) int32
 	wlDisplayCancelRead      func(display uintptr)
 
+	wlDisplayCreateQueue          func(display uintptr) uintptr
+	wlDisplayPrepareReadQueue     func(display uintptr, queue uintptr) int32
+	wlDisplayDispatchQueuePending func(display uintptr, queue uintptr) int32
+	wlEventQueueDestroy           func(queue uintptr)
+	wlProxyCreateWrapper          func(proxy uintptr) uintptr
+	wlProxyWrapperDestroy         func(wrapper uintptr)
+	wlProxySetQueue               func(proxy uintptr, queue uintptr)
+
 	wlProxyMarshalArrayFlags func(proxy uintptr, opcode uint32, iface uintptr, version uint32, flags uint32, args unsafe.Pointer) uintptr
 	wlProxyAddListener       func(proxy uintptr, implementation uintptr, data uintptr) int32
 	wlProxyGetVersion        func(proxy uintptr) uint32
 	wlProxyDestroy           func(proxy uintptr)
+
+	wlEGLWindowCreate  func(surface uintptr, width, height int32) uintptr
+	wlEGLWindowDestroy func(eglWindow uintptr)
+	wlEGLWindowResize  func(eglWindow uintptr, width, height, dx, dy int32)
 )
 
 // The core interfaces are data symbols of libwayland-client. Each variable
@@ -116,14 +128,17 @@ var (
 	wlRegistryInterface   uintptr
 	wlCompositorInterface uintptr
 	wlSurfaceInterface    uintptr
+	wlRegionInterface     uintptr
 	wlSeatInterface       uintptr
 	wlOutputInterface     uintptr
+
+	wlCallbackInterface uintptr
 )
 
-// loadWaylandLibraries opens libwayland-client and registers the functions
-// and data symbols that the platform uses.
+// loadWaylandLibraries opens libwayland-client and libwayland-egl and
+// registers the functions and data symbols that the platform uses.
 //
-// The library is never closed. The interfaces of the protocols in
+// The libraries are never closed. The interfaces of the protocols in
 // wl_protocols_linbsd.go hold the addresses of the core interfaces, which
 // are data of libwayland-client, and they are built only once.
 func loadWaylandLibraries() error {
@@ -138,6 +153,16 @@ func loadWaylandLibraries() error {
 	}
 	if wl.clientHandle == 0 {
 		return fmt.Errorf("%w: wayland: failed to load libwayland-client: %v", ErrPlatformUnavailable, err)
+	}
+
+	for _, name := range []string{"libwayland-egl.so.1", "libwayland-egl.so"} {
+		wl.eglHandle, err = purego.Dlopen(name, purego.RTLD_LAZY|purego.RTLD_GLOBAL)
+		if err == nil {
+			break
+		}
+	}
+	if wl.eglHandle == 0 {
+		return fmt.Errorf("%w: wayland: failed to load libwayland-egl: %v", ErrPlatformUnavailable, err)
 	}
 
 	var missing string
@@ -172,16 +197,29 @@ func loadWaylandLibraries() error {
 	register(&wlDisplayPrepareRead, wl.clientHandle, "wl_display_prepare_read")
 	register(&wlDisplayReadEvents, wl.clientHandle, "wl_display_read_events")
 	register(&wlDisplayCancelRead, wl.clientHandle, "wl_display_cancel_read")
+	register(&wlDisplayCreateQueue, wl.clientHandle, "wl_display_create_queue")
+	register(&wlDisplayPrepareReadQueue, wl.clientHandle, "wl_display_prepare_read_queue")
+	register(&wlDisplayDispatchQueuePending, wl.clientHandle, "wl_display_dispatch_queue_pending")
+	register(&wlEventQueueDestroy, wl.clientHandle, "wl_event_queue_destroy")
+	register(&wlProxyCreateWrapper, wl.clientHandle, "wl_proxy_create_wrapper")
+	register(&wlProxyWrapperDestroy, wl.clientHandle, "wl_proxy_wrapper_destroy")
+	register(&wlProxySetQueue, wl.clientHandle, "wl_proxy_set_queue")
 	register(&wlProxyMarshalArrayFlags, wl.clientHandle, "wl_proxy_marshal_array_flags")
 	register(&wlProxyAddListener, wl.clientHandle, "wl_proxy_add_listener")
 	register(&wlProxyGetVersion, wl.clientHandle, "wl_proxy_get_version")
 	register(&wlProxyDestroy, wl.clientHandle, "wl_proxy_destroy")
 
+	register(&wlEGLWindowCreate, wl.eglHandle, "wl_egl_window_create")
+	register(&wlEGLWindowDestroy, wl.eglHandle, "wl_egl_window_destroy")
+	register(&wlEGLWindowResize, wl.eglHandle, "wl_egl_window_resize")
+
 	data(&wlRegistryInterface, "wl_registry_interface")
 	data(&wlCompositorInterface, "wl_compositor_interface")
 	data(&wlSurfaceInterface, "wl_surface_interface")
+	data(&wlRegionInterface, "wl_region_interface")
 	data(&wlSeatInterface, "wl_seat_interface")
 	data(&wlOutputInterface, "wl_output_interface")
+	data(&wlCallbackInterface, "wl_callback_interface")
 
 	if missing != "" {
 		return fmt.Errorf("%w: wayland: the symbol %s is missing", ErrPlatformUnavailable, missing)

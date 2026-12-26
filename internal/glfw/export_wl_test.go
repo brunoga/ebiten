@@ -16,6 +16,10 @@
 
 package glfw
 
+import (
+	"time"
+)
+
 // ScaledPosition calls scaledPosition.
 func ScaledPosition(x, y int, scale uint32) (int, int) {
 	return scaledPosition(x, y, scale)
@@ -67,4 +71,9 @@ func WaylandMonitors() ([]MonitorInfo, error) {
 		})
 	}
 	return infos, nil
+}
+
+// FrameTimeout calls frameTimeout.
+func FrameTimeout(refreshRate int) time.Duration {
+	return frameTimeout(refreshRate)
 }

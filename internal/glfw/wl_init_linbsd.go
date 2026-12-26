@@ -39,6 +39,8 @@ func registryHandleGlobal(data, registry uintptr, name uint32, iface uintptr, ve
 		wlAddListener(wl.wmBase, wmBaseListener)
 	case "wp_viewporter":
 		wl.viewporter = wlBind(name, wpViewporterInterface.addr(), min(version, wpViewporterMaxVersion))
+	case "wp_fractional_scale_manager_v1":
+		wl.fractionalScaleManager = wlBind(name, wpFractionalScaleManagerInterface.addr(), min(version, wpFractionalScaleMaxVersion))
 	case "zxdg_output_manager_v1":
 		wl.xdgOutputManager = wlBind(name, zxdgOutputManagerInterface.addr(), min(version, zxdgOutputManagerMaxVersion))
 		// The outputs that came before the manager get their xdg_output now.
@@ -70,6 +72,8 @@ func platformInitWayland() error {
 	if wl.display == 0 {
 		return fmt.Errorf("%w: wayland: failed to connect to the display", ErrPlatformUnavailable)
 	}
+
+	wl.windowsBySurface = map[uintptr]*Window{}
 
 	if err := unix.Pipe2(wl.emptyEventPipe[:], unix.O_NONBLOCK|unix.O_CLOEXEC); err != nil {
 		return fmt.Errorf("%w: wayland: failed to create the empty event pipe: %v", ErrPlatform, err)
@@ -120,6 +124,9 @@ func platformTerminateWayland() error {
 	if wl.xdgOutputManager != 0 {
 		wlDestroyRequest(wl.xdgOutputManager, zxdgOutputManagerDestroy)
 	}
+	if wl.fractionalScaleManager != 0 {
+		wlDestroyRequest(wl.fractionalScaleManager, wpFractionalScaleManagerDestroy)
+	}
 	if wl.viewporter != 0 {
 		wlDestroyRequest(wl.viewporter, wpViewporterDestroy)
 	}
@@ -151,6 +158,10 @@ func platformTerminateWayland() error {
 // when the timeout is negative.
 func handleEvents(timeout int) error {
 	wl := &_glfw.platformWindow.wl
+
+	// This sends requests, which must happen before this thread announces
+	// a read.
+	sendPendingUnfullscreen()
 
 	// The other threads of the process may read the display too, as the
 	// EGL library does when it swaps buffers. wl_display_prepare_read

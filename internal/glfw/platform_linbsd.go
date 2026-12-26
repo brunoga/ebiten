@@ -17,7 +17,9 @@
 package glfw
 
 import (
+	"fmt"
 	"image"
+	"os"
 )
 
 // This file lets one program run on X11 or on Wayland. It follows the design
@@ -37,6 +39,10 @@ const (
 	PlatformWayland = 0x00060003
 	PlatformX11     = 0x00060004
 )
+
+// platformEnvironmentVariable names the environment variable that chooses
+// the platform. Its value is x11 or wayland.
+const platformEnvironmentVariable = "EBITENGINE_GLFW_PLATFORM"
 
 // platformFuncs is the table of functions of one platform.
 type platformFuncs struct {
@@ -127,10 +133,61 @@ func GetPlatform() int {
 	return _platform.id
 }
 
+// platformCandidates returns the platforms to try, in order. explicit
+// reports whether the user asked for the platform, in which case there is
+// one candidate and its failure is an error.
+//
+// This function is the one place that decides which platform a program
+// gets.
+func platformCandidates() (candidates []*platformFuncs, explicit bool, err error) {
+	switch value := os.Getenv(platformEnvironmentVariable); value {
+	case "":
+	case "x11":
+		return []*platformFuncs{x11PlatformFuncs()}, true, nil
+	case "wayland":
+		return []*platformFuncs{wlPlatformFuncs()}, true, nil
+	default:
+		// Init ignores ErrInvalidValue for a reason of its own, so this
+		// mistake is reported as another error.
+		return nil, false, fmt.Errorf("%w: %s must be x11 or wayland, not %q", ErrPlatform, platformEnvironmentVariable, value)
+	}
+
+	// The Wayland platform is only used when it is asked for, until it is
+	// complete.
+	return []*platformFuncs{x11PlatformFuncs()}, false, nil
+}
+
 func platformInit() error {
-	// Only the X11 platform can be chosen so far.
-	_platform = x11PlatformFuncs()
-	return _platform.init()
+	candidates, explicit, err := platformCandidates()
+	if err != nil {
+		return err
+	}
+
+	for i, candidate := range candidates {
+		// The table is set before the platform starts, so that the shared
+		// core can clean up after a platform that failed half way.
+		_platform = candidate
+		err := _platform.init()
+		if err == nil {
+			return nil
+		}
+
+		// The Wayland platform can be terminated at any point of its start,
+		// so it closes what it has opened. The X11 platform cleans up after
+		// a failed start as it always has.
+		if candidate.id == PlatformWayland {
+			_ = _platform.terminate()
+			_glfw.platformWindow = platformLibraryWindowState{}
+			_glfw.platformContext = platformLibraryContextState{}
+			_glfw.monitors = nil
+		}
+		if explicit || i == len(candidates)-1 {
+			return err
+		}
+		// The platform was only a guess, so the next one gets a clean start
+		// and the user hears nothing of the failure.
+	}
+	return nil
 }
 
 func platformTerminate() error {
