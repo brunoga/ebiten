@@ -151,15 +151,16 @@ const (
 )
 
 var (
-	ErrNotInitialized     = errors.New("glfw: the GLFW library is not initialized")
-	ErrInvalidEnum        = errors.New("glfw: invalid argument for enum parameter")
-	ErrInvalidValue       = errors.New("glfw: invalid value for parameter")
-	ErrOutOfMemory        = errors.New("glfw: out of memory")
-	ErrAPIUnavailable     = errors.New("glfw: the requested API is unavailable")
-	ErrVersionUnavailable = errors.New("glfw: the requested API version is unavailable")
-	ErrPlatform           = errors.New("glfw: a platform-specific error occurred")
-	ErrFormatUnavailable  = errors.New("glfw: the requested format is unavailable")
-	ErrNoWindowContext    = errors.New("glfw: the specified window has no context")
+	ErrNotInitialized      = errors.New("glfw: the GLFW library is not initialized")
+	ErrInvalidEnum         = errors.New("glfw: invalid argument for enum parameter")
+	ErrInvalidValue        = errors.New("glfw: invalid value for parameter")
+	ErrOutOfMemory         = errors.New("glfw: out of memory")
+	ErrAPIUnavailable      = errors.New("glfw: the requested API is unavailable")
+	ErrVersionUnavailable  = errors.New("glfw: the requested API version is unavailable")
+	ErrPlatform            = errors.New("glfw: a platform-specific error occurred")
+	ErrFormatUnavailable   = errors.New("glfw: the requested format is unavailable")
+	ErrNoWindowContext     = errors.New("glfw: the specified window has no context")
+	ErrPlatformUnavailable = errors.New("glfw: the requested platform is unavailable")
 )
 
 const (

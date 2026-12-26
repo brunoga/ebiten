@@ -90,6 +90,9 @@ type platformMonitorState struct {
 	// Index of corresponding Xinerama screen, for EWMH full screen window
 	// placement
 	index int
+
+	// The state of the monitor on the Wayland platform.
+	wl wlMonitorState
 }
 
 type platformCursorState struct {
@@ -97,6 +100,9 @@ type platformCursorState struct {
 }
 
 type platformLibraryWindowState struct {
+	// The state of the Wayland platform.
+	wl wlLibraryState
+
 	display uintptr // Display*
 	screen  int
 	root    _XID

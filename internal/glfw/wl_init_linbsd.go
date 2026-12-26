@@ -1,0 +1,249 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2014 Jonas Ådahl <jadahl@gmail.com>
+// SPDX-FileCopyrightText: 2026 The Ebitengine Authors
+
+//go:build freebsd || linux || netbsd
+
+package glfw
+
+import (
+	"errors"
+	"fmt"
+	"math"
+
+	"golang.org/x/sys/unix"
+)
+
+// wlBind binds a global of the registry and returns the proxy.
+func wlBind(name uint32, iface uintptr, version uint32) uintptr {
+	// The request has the signature "usun". The library sends the name of
+	// the interface and the version for the untyped new_id by itself, but
+	// the array must still hold them.
+	ifaceName := wlInterfaceName(iface)
+	args := []wlArgument{wlUint(name), wlArgument(ifaceName), wlUint(version), wlNewID}
+	return wlMarshal(_glfw.platformWindow.wl.registry, wlRegistryBind, iface, version, 0, args)
+}
+
+var registryListener = newWLListener(registryHandleGlobal, registryHandleGlobalRemove)
+
+func registryHandleGlobal(data, registry uintptr, name uint32, iface uintptr, version uint32) {
+	wl := &_glfw.platformWindow.wl
+
+	switch goString(iface) {
+	case "wl_compositor":
+		wl.compositor = wlBind(name, wlCompositorInterface, min(version, wlCompositorMaxVersion))
+	case "wl_output":
+		addOutput(name, version)
+	case "xdg_wm_base":
+		wl.wmBase = wlBind(name, xdgWmBaseInterface.addr(), min(version, xdgWmBaseMaxVersion))
+		wlAddListener(wl.wmBase, wmBaseListener)
+	case "wp_viewporter":
+		wl.viewporter = wlBind(name, wpViewporterInterface.addr(), min(version, wpViewporterMaxVersion))
+	case "zxdg_output_manager_v1":
+		wl.xdgOutputManager = wlBind(name, zxdgOutputManagerInterface.addr(), min(version, zxdgOutputManagerMaxVersion))
+		// The outputs that came before the manager get their xdg_output now.
+		for _, monitor := range wl.outputs {
+			monitor.addXdgOutput()
+		}
+	}
+}
+
+func registryHandleGlobalRemove(data, registry uintptr, name uint32) {
+	removeOutput(name)
+}
+
+var wmBaseListener = newWLListener(wmBaseHandlePing)
+
+func wmBaseHandlePing(data, wmBase uintptr, serial uint32) {
+	wlRequest(wmBase, xdgWmBasePong, wlUint(serial))
+}
+
+func platformInitWayland() error {
+	wl := &_glfw.platformWindow.wl
+
+	if err := loadWaylandLibraries(); err != nil {
+		return err
+	}
+	initWaylandProtocols()
+
+	wl.display = wlDisplayConnect(0)
+	if wl.display == 0 {
+		return fmt.Errorf("%w: wayland: failed to connect to the display", ErrPlatformUnavailable)
+	}
+
+	if err := unix.Pipe2(wl.emptyEventPipe[:], unix.O_NONBLOCK|unix.O_CLOEXEC); err != nil {
+		return fmt.Errorf("%w: wayland: failed to create the empty event pipe: %v", ErrPlatform, err)
+	}
+
+	// The display is a proxy of version 0, and the registry inherits that
+	// version, as in the code that wayland-scanner generates.
+	wl.registry = wlMarshal(wl.display, wlDisplayGetRegistry, wlRegistryInterface, 0, 0, []wlArgument{wlNewID})
+	if wl.registry == 0 {
+		return fmt.Errorf("%w: wayland: failed to get the registry", ErrPlatform)
+	}
+	wlAddListener(wl.registry, registryListener)
+
+	// The first roundtrip receives the globals. The second one receives the
+	// first events of the objects that the first one has bound, which
+	// includes the outputs. The third one receives
+	// the events of the objects that the second one has created.
+	for range 3 {
+		if wlDisplayRoundtrip(wl.display) < 0 {
+			return fmt.Errorf("%w: wayland: failed to talk to the compositor", ErrPlatform)
+		}
+	}
+
+	if wl.compositor == 0 {
+		return fmt.Errorf("%w: wayland: the compositor has no wl_compositor", ErrPlatform)
+	}
+	if wl.wmBase == 0 {
+		return fmt.Errorf("%w: wayland: the compositor has no xdg_wm_base", ErrPlatform)
+	}
+
+	return nil
+}
+
+func platformTerminateWayland() error {
+	wl := &_glfw.platformWindow.wl
+
+	terminateEGL()
+
+	if wl.display == 0 {
+		return nil
+	}
+
+	for _, monitor := range wl.outputs {
+		monitor.destroyOutput()
+	}
+	wl.outputs = nil
+
+	if wl.xdgOutputManager != 0 {
+		wlDestroyRequest(wl.xdgOutputManager, zxdgOutputManagerDestroy)
+	}
+	if wl.viewporter != 0 {
+		wlDestroyRequest(wl.viewporter, wpViewporterDestroy)
+	}
+	if wl.wmBase != 0 {
+		wlDestroyRequest(wl.wmBase, xdgWmBaseDestroy)
+	}
+	if wl.compositor != 0 {
+		wlProxyDestroy(wl.compositor)
+	}
+	if wl.registry != 0 {
+		wlProxyDestroy(wl.registry)
+	}
+
+	wlFlushDisplay(wl.display)
+	wlDisplayDisconnect(wl.display)
+	wl.display = 0
+
+	if wl.emptyEventPipe[0] != 0 || wl.emptyEventPipe[1] != 0 {
+		_ = unix.Close(wl.emptyEventPipe[0])
+		_ = unix.Close(wl.emptyEventPipe[1])
+		wl.emptyEventPipe = [2]int{}
+	}
+
+	return nil
+}
+
+// handleEvents reads and dispatches the events of the display. It waits for
+// events for at most the given number of milliseconds, or without a limit
+// when the timeout is negative.
+func handleEvents(timeout int) error {
+	wl := &_glfw.platformWindow.wl
+
+	// The other threads of the process may read the display too, as the
+	// EGL library does when it swaps buffers. wl_display_prepare_read
+	// announces the intention to read, and fails while the queue of this
+	// thread still has events.
+	for wlDisplayPrepareRead(wl.display) != 0 {
+		if wlDisplayDispatchPending(wl.display) < 0 {
+			return connectionLost()
+		}
+	}
+
+	// The compositor only answers requests that it has received.
+	if err := flushDisplay(); err != nil {
+		wlDisplayCancelRead(wl.display)
+		return err
+	}
+
+	fds := []unix.PollFd{
+		{Fd: wlDisplayGetFd(wl.display), Events: unix.POLLIN},
+		{Fd: int32(wl.emptyEventPipe[0]), Events: unix.POLLIN},
+	}
+	for {
+		_, err := unix.Poll(fds, timeout)
+		if errors.Is(err, unix.EINTR) {
+			// The Go runtime interrupts system calls with signals. A wait
+			// starts again, and a poll without a timeout has its answer.
+			if timeout != 0 {
+				continue
+			}
+		}
+		break
+	}
+
+	if fds[0].Revents&unix.POLLIN != 0 {
+		if wlDisplayReadEvents(wl.display) < 0 {
+			return connectionLost()
+		}
+	} else {
+		wlDisplayCancelRead(wl.display)
+		if fds[0].Revents&(unix.POLLERR|unix.POLLHUP) != 0 {
+			return connectionLost()
+		}
+	}
+
+	if fds[1].Revents&unix.POLLIN != 0 {
+		var buf [64]byte
+		for {
+			n, err := unix.Read(wl.emptyEventPipe[0], buf[:])
+			if n <= 0 || err != nil {
+				break
+			}
+		}
+	}
+
+	if wlDisplayDispatchPending(wl.display) < 0 {
+		return connectionLost()
+	}
+	return flushDisplay()
+}
+
+// connectionLost handles a fatal error of the display connection. The
+// connection cannot be used again, so every window is asked to close once,
+// and every later call reports the error.
+func connectionLost() error {
+	wl := &_glfw.platformWindow.wl
+	if !wl.lost {
+		wl.lost = true
+		for _, window := range _glfw.windows {
+			window.inputWindowCloseRequest()
+		}
+	}
+	return fmt.Errorf("%w: wayland: the connection to the compositor was lost", ErrPlatform)
+}
+
+func platformPollEventsWayland() error {
+	return handleEvents(0)
+}
+
+func platformWaitEventsWayland() error {
+	return handleEvents(-1)
+}
+
+func platformWaitEventsTimeoutWayland(timeout float64) error {
+	return handleEvents(int(math.Ceil(timeout * 1000)))
+}
+
+func platformPostEmptyEventWayland() error {
+	for {
+		_, err := unix.Write(_glfw.platformWindow.wl.emptyEventPipe[1], []byte{0})
+		if errors.Is(err, unix.EINTR) {
+			continue
+		}
+		// A full pipe already wakes the waiting thread.
+		return nil
+	}
+}

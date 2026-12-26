@@ -20,18 +20,23 @@ import (
 	"image"
 )
 
-// This file prepares the library for more than one platform on Linux and
-// the BSDs. It follows the design of GLFW 3.4: each platform fills a table of
-// functions, the library chooses one table when it starts, and the shared
-// core reaches the platform through the table.
+// This file lets one program run on X11 or on Wayland. It follows the design
+// of GLFW 3.4: each platform fills a table of functions, the library chooses
+// one table when it starts, and the shared core reaches the platform through
+// the table.
 //
 // The shared core calls functions and methods whose names start with
 // platform, as it does on Windows and macOS, where each of them exists once.
 // Here each of them is a wrapper around the entry of the table. The
-// functions of the X11 platform end in X11.
+// functions of the X11 platform end in X11 and the functions of the Wayland
+// platform end in Wayland.
 
-// PlatformX11 is the X11 platform, with the value of GLFW_PLATFORM_X11.
-const PlatformX11 = 0x00060004
+// The platforms, with the values of GLFW_PLATFORM_X11 and
+// GLFW_PLATFORM_WAYLAND.
+const (
+	PlatformWayland = 0x00060003
+	PlatformX11     = 0x00060004
+)
 
 // platformFuncs is the table of functions of one platform.
 type platformFuncs struct {

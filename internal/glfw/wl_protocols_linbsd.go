@@ -1,0 +1,267 @@
+// Copyright 2026 The Ebitengine Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//go:build freebsd || linux || netbsd
+
+package glfw
+
+import (
+	"runtime"
+	"unsafe"
+)
+
+// This file describes the Wayland protocols that the platform speaks.
+//
+// libwayland-client exports a struct wl_interface for each core interface
+// only. A C program gets the interfaces of protocol extensions from code that
+// wayland-scanner generates. This file builds the same structures in Go, with
+// the C layout, from the protocol XML files of wayland-protocols.
+//
+// The library reads these structures whenever it sends a request or receives
+// an event, so they must stay at the same address until the process ends.
+// The Go heap does not move objects, and wlProtocolMemory keeps a reference
+// to every allocation so that the garbage collector does not free them.
+
+// Request opcodes of the core protocol. An opcode is the position of the
+// request in the interface.
+const (
+	wlDisplayGetRegistry = 1
+
+	wlRegistryBind = 0
+
+	wlOutputRelease = 0
+)
+
+// Request opcodes of the protocol extensions.
+const (
+	xdgWmBaseDestroy = 0
+	xdgWmBasePong    = 3
+
+	zxdgOutputManagerDestroy      = 0
+	zxdgOutputManagerGetXdgOutput = 1
+
+	zxdgOutputDestroy = 0
+
+	wpViewporterDestroy = 0
+)
+
+// The highest version of each global that the platform binds. The listener
+// tables have one handler for each event up to these versions, so a version
+// must not be raised without adding the handlers for the new events.
+const (
+	wlCompositorMaxVersion      = 6
+	wlOutputMaxVersion          = 4
+	xdgWmBaseMaxVersion         = 6
+	zxdgOutputManagerMaxVersion = 3
+	wpViewporterMaxVersion      = 1
+)
+
+// The interfaces of the protocol extensions. initWaylandProtocols fills them.
+var (
+	xdgWmBaseInterface         = new(wlInterface)
+	xdgPositionerInterface     = new(wlInterface)
+	xdgSurfaceInterface        = new(wlInterface)
+	xdgToplevelInterface       = new(wlInterface)
+	xdgPopupInterface          = new(wlInterface)
+	wpViewporterInterface      = new(wlInterface)
+	wpViewportInterface        = new(wlInterface)
+	zxdgOutputManagerInterface = new(wlInterface)
+	zxdgOutputInterface        = new(wlInterface)
+)
+
+// wlProtocolMemory refers to all the memory that the interfaces above point
+// to, because the interfaces hold the addresses as integers. The memory is
+// also pinned, because libwayland keeps the addresses for the life of the
+// process.
+var (
+	wlProtocolMemory []any
+	wlProtocolPinner runtime.Pinner
+)
+
+// wlExtensionInterfaceNames maps the address of each interface above to its
+// name.
+var wlExtensionInterfaceNames = map[uintptr]uintptr{}
+
+// wlMessageSpec describes one request or event. The signature has the format
+// of wayland-scanner. The types are the interfaces of the object and new_id
+// arguments, as addresses, with 0 for every other argument. A nil types means
+// that the message has no object arguments.
+type wlMessageSpec struct {
+	name      string
+	signature string
+	types     []uintptr
+}
+
+// wlStaticCString returns the address of a NUL-terminated copy of s that is
+// never freed.
+func wlStaticCString(s string) uintptr {
+	b := make([]byte, len(s)+1)
+	copy(b, s)
+	wlProtocolMemory = append(wlProtocolMemory, b)
+	wlProtocolPinner.Pin(&b[0])
+	return uintptr(unsafe.Pointer(&b[0]))
+}
+
+// wlSignatureArgCount returns the number of arguments in a signature. The
+// digits of a version and the mark of a nullable argument are not arguments.
+func wlSignatureArgCount(signature string) int {
+	var n int
+	for _, c := range signature {
+		if c != '?' && (c < '0' || c > '9') {
+			n++
+		}
+	}
+	return n
+}
+
+// wlStaticMessages converts the specifications into an array of struct
+// wl_message that is never freed, and returns its address.
+func wlStaticMessages(specs []wlMessageSpec) uintptr {
+	if len(specs) == 0 {
+		return 0
+	}
+	messages := make([]wlMessage, len(specs))
+	for i, spec := range specs {
+		n := wlSignatureArgCount(spec.signature)
+		if spec.types != nil && len(spec.types) != n {
+			panic("glfw: wayland: the types of the message " + spec.name + " do not match its signature")
+		}
+		// The library reads one entry for each argument. A message with no
+		// arguments still needs a valid pointer.
+		types := make([]uintptr, max(n, 1))
+		copy(types, spec.types)
+		wlProtocolMemory = append(wlProtocolMemory, types)
+		wlProtocolPinner.Pin(&types[0])
+
+		messages[i].name = wlStaticCString(spec.name)
+		messages[i].signature = wlStaticCString(spec.signature)
+		messages[i].types = uintptr(unsafe.Pointer(&types[0]))
+	}
+	wlProtocolMemory = append(wlProtocolMemory, messages)
+	wlProtocolPinner.Pin(&messages[0])
+	return uintptr(unsafe.Pointer(&messages[0]))
+}
+
+// define fills an interface.
+func (i *wlInterface) define(name string, version int32, methods, events []wlMessageSpec) {
+	i.name = wlStaticCString(name)
+	wlExtensionInterfaceNames[i.addr()] = i.name
+	i.version = version
+	i.methodCount = int32(len(methods))
+	i.methods = wlStaticMessages(methods)
+	i.eventCount = int32(len(events))
+	i.events = wlStaticMessages(events)
+}
+
+// addr returns the address of the interface for the C library.
+//
+// Each interface is allocated once and stays referenced by its package
+// variable. The Go heap does not move objects.
+func (i *wlInterface) addr() uintptr {
+	return uintptr(unsafe.Pointer(i))
+}
+
+// initWaylandProtocols builds the interfaces of the protocol extensions. It
+// needs the addresses of the core interfaces, so loadWaylandLibraries must
+// run first.
+func initWaylandProtocols() {
+	if xdgWmBaseInterface.name != 0 {
+		return
+	}
+
+	// The platform never creates objects of these interfaces. They
+	// only have to exist because requests of other interfaces refer to them.
+	xdgPositionerInterface.define("xdg_positioner", 6, nil, nil)
+	xdgPopupInterface.define("xdg_popup", 6, nil, nil)
+
+	// xdg-shell, from stable/xdg-shell/xdg-shell.xml.
+	xdgWmBaseInterface.define("xdg_wm_base", 6,
+		[]wlMessageSpec{
+			{"destroy", "", nil},
+			{"create_positioner", "n", []uintptr{xdgPositionerInterface.addr()}},
+			{"get_xdg_surface", "no", []uintptr{xdgSurfaceInterface.addr(), wlSurfaceInterface}},
+			{"pong", "u", nil},
+		},
+		[]wlMessageSpec{
+			{"ping", "u", nil},
+		})
+	xdgSurfaceInterface.define("xdg_surface", 6,
+		[]wlMessageSpec{
+			{"destroy", "", nil},
+			{"get_toplevel", "n", []uintptr{xdgToplevelInterface.addr()}},
+			{"get_popup", "n?oo", []uintptr{xdgPopupInterface.addr(), xdgSurfaceInterface.addr(), xdgPositionerInterface.addr()}},
+			{"set_window_geometry", "iiii", nil},
+			{"ack_configure", "u", nil},
+		},
+		[]wlMessageSpec{
+			{"configure", "u", nil},
+		})
+	xdgToplevelInterface.define("xdg_toplevel", 6,
+		[]wlMessageSpec{
+			{"destroy", "", nil},
+			{"set_parent", "?o", []uintptr{xdgToplevelInterface.addr()}},
+			{"set_title", "s", nil},
+			{"set_app_id", "s", nil},
+			{"show_window_menu", "ouii", []uintptr{wlSeatInterface, 0, 0, 0}},
+			{"move", "ou", []uintptr{wlSeatInterface, 0}},
+			{"resize", "ouu", []uintptr{wlSeatInterface, 0, 0}},
+			{"set_max_size", "ii", nil},
+			{"set_min_size", "ii", nil},
+			{"set_maximized", "", nil},
+			{"unset_maximized", "", nil},
+			{"set_fullscreen", "?o", []uintptr{wlOutputInterface}},
+			{"unset_fullscreen", "", nil},
+			{"set_minimized", "", nil},
+		},
+		[]wlMessageSpec{
+			{"configure", "iia", nil},
+			{"close", "", nil},
+			{"configure_bounds", "4ii", nil},
+			{"wm_capabilities", "5a", nil},
+		})
+
+	// viewporter, from stable/viewporter/viewporter.xml.
+	wpViewporterInterface.define("wp_viewporter", 1,
+		[]wlMessageSpec{
+			{"destroy", "", nil},
+			{"get_viewport", "no", []uintptr{wpViewportInterface.addr(), wlSurfaceInterface}},
+		},
+		nil)
+	wpViewportInterface.define("wp_viewport", 1,
+		[]wlMessageSpec{
+			{"destroy", "", nil},
+			{"set_source", "ffff", nil},
+			{"set_destination", "ii", nil},
+		},
+		nil)
+
+	// xdg-output, from unstable/xdg-output/xdg-output-unstable-v1.xml.
+	zxdgOutputManagerInterface.define("zxdg_output_manager_v1", 3,
+		[]wlMessageSpec{
+			{"destroy", "", nil},
+			{"get_xdg_output", "no", []uintptr{zxdgOutputInterface.addr(), wlOutputInterface}},
+		},
+		nil)
+	zxdgOutputInterface.define("zxdg_output_v1", 3,
+		[]wlMessageSpec{
+			{"destroy", "", nil},
+		},
+		[]wlMessageSpec{
+			{"logical_position", "ii", nil},
+			{"logical_size", "ii", nil},
+			{"done", "", nil},
+			{"name", "2s", nil},
+			{"description", "2s", nil},
+		})
+}
