@@ -41,9 +41,9 @@ func TestPlatformCandidates(t *testing.T) {
 	}{
 		{name: "X11 session", sessionType: "x11", want: []int{x11}},
 		{name: "no session", want: []int{x11}},
-		{name: "Wayland session", sessionType: "wayland", waylandDisplay: "wayland-0", want: []int{x11}},
+		{name: "Wayland session", sessionType: "wayland", waylandDisplay: "wayland-0", want: []int{wayland, x11}},
 		{name: "Wayland session type only", sessionType: "wayland", want: []int{x11}},
-		{name: "Wayland display only", waylandDisplay: "wayland-0", want: []int{x11}},
+		{name: "Wayland display only", waylandDisplay: "wayland-0", want: []int{wayland, x11}},
 		{name: "X11 asked for in a Wayland session", request: "x11", sessionType: "wayland", waylandDisplay: "wayland-0", want: []int{x11}, wantExplicit: true},
 		{name: "Wayland asked for in an X11 session", request: "wayland", sessionType: "x11", want: []int{wayland}, wantExplicit: true},
 		{name: "unknown platform", request: "mir", sessionType: "wayland", wantErr: true},

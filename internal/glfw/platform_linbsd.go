@@ -152,8 +152,11 @@ func platformCandidates() (candidates []*platformFuncs, explicit bool, err error
 		return nil, false, fmt.Errorf("%w: %s must be x11 or wayland, not %q", ErrPlatform, platformEnvironmentVariable, value)
 	}
 
-	// The Wayland platform is only used when it is asked for, until it is
-	// complete.
+	// A program in a Wayland session has the name of the Wayland display.
+	// X11 stays as the fallback, because the session may have Xwayland.
+	if os.Getenv("WAYLAND_DISPLAY") != "" {
+		return []*platformFuncs{wlPlatformFuncs(), x11PlatformFuncs()}, false, nil
+	}
 	return []*platformFuncs{x11PlatformFuncs()}, false, nil
 }
 
