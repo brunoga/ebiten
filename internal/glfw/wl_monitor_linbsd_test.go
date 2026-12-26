@@ -49,6 +49,9 @@ func TestWaylandMonitors(t *testing.T) {
 	if os.Getenv("WAYLAND_DISPLAY") == "" {
 		t.Skip("there is no Wayland display")
 	}
+	// The decorations are not needed, and libdecor would bring GTK into the
+	// test.
+	t.Setenv("EBITENGINE_GLFW_WAYLAND_DECORATION", "none")
 
 	monitors, err := glfw.WaylandMonitors()
 	if err != nil {

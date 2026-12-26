@@ -57,8 +57,14 @@ func registryHandleGlobal(data, registry uintptr, name uint32, iface uintptr, ve
 		wl.pointerConstraints = wlBind(name, zwpPointerConstraintsInterface.addr(), min(version, zwpPointerConstraintsMaxVersion))
 	case "zwp_relative_pointer_manager_v1":
 		wl.relativePointerManager = wlBind(name, zwpRelativePointerManagerInterface.addr(), min(version, zwpRelativePointerMaxVersion))
+	case "wl_subcompositor":
+		wl.subcompositor = wlBind(name, wlSubcompositorInterface, min(version, wlSubcompositorMaxVersion))
 	case "wl_shm":
 		wl.shm = wlBind(name, wlShmInterface, min(version, wlShmMaxVersion))
+	case "zxdg_decoration_manager_v1":
+		wl.decorationManager = wlBind(name, zxdgDecorationManagerInterface.addr(), min(version, zxdgDecorationManagerMaxVersion))
+	case "wp_single_pixel_buffer_manager_v1":
+		wl.singlePixelManager = wlBind(name, wpSinglePixelBufferInterface.addr(), min(version, wpSinglePixelBufferMaxVersion))
 	case "wp_cursor_shape_manager_v1":
 		wl.cursorShapeManager = wlBind(name, wpCursorShapeManagerInterface.addr(), min(version, wpCursorShapeManagerMaxVersion))
 		createCursorShapeDevice()
@@ -123,6 +129,8 @@ func platformInitWayland() error {
 		return fmt.Errorf("%w: wayland: the compositor has no xdg_wm_base", ErrPlatform)
 	}
 
+	initDecorations()
+
 	return nil
 }
 
@@ -164,8 +172,18 @@ func platformTerminateWayland() error {
 		}
 	}
 	terminateCursors()
+	terminateLibdecor()
+	if wl.decorationManager != 0 {
+		wlDestroyRequest(wl.decorationManager, zxdgDecorationManagerDestroy)
+	}
+	if wl.singlePixelManager != 0 {
+		wlDestroyRequest(wl.singlePixelManager, wpSinglePixelBufferManagerDestroy)
+	}
 	if wl.shm != 0 {
 		wlProxyDestroy(wl.shm)
+	}
+	if wl.subcompositor != 0 {
+		wlDestroyRequest(wl.subcompositor, wlSubcompositorDestroy)
 	}
 	if wl.xdgOutputManager != 0 {
 		wlDestroyRequest(wl.xdgOutputManager, zxdgOutputManagerDestroy)
@@ -207,8 +225,8 @@ func platformTerminateWayland() error {
 func handleEvents(timeout int) error {
 	wl := &_glfw.platformWindow.wl
 
-	// This sends requests, which must happen before this thread announces
-	// a read.
+	// These send requests, and libdecor may wait for the compositor in
+	// them, which must happen before this thread announces a read.
 	sendPendingUnfullscreen()
 
 	// The other threads of the process may read the display too, as the
@@ -275,6 +293,11 @@ func handleEvents(timeout int) error {
 
 	if wlDisplayDispatchPending(wl.display) < 0 {
 		return connectionLost()
+	}
+	if wl.libdecor.context != 0 {
+		// This also runs the main loop of the plugin that draws the
+		// decorations.
+		wl.libdecor.dispatch(wl.libdecor.context, 0)
 	}
 	fireKeyRepeats()
 	return flushDisplay()

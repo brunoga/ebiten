@@ -80,8 +80,14 @@ var touchListener = newWLListener(
 func touchHandleDown(data, touch uintptr, serial uint32, time uint32, surface uintptr, id int32, x, y int32) {
 	wl := &_glfw.platformWindow.wl
 
+	// A touch on a decoration is not a touch on the window. A touch on the
+	// title area of the plain decorations moves the window, as a press of
+	// the left button does.
 	window := wl.windowsBySurface[surface]
 	if window == nil {
+		if w, edge := decorationFromSurface(surface); w != nil && edge == wlDecorationEdgeTop && w.platform.wl.xdgToplevel != 0 {
+			wlRequest(w.platform.wl.xdgToplevel, xdgToplevelMove, wlObject(wl.seat), wlUint(serial))
+		}
 		return
 	}
 	if !wl.touchPointer.down(id) {

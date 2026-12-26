@@ -129,6 +129,9 @@ type wlWindowState struct {
 	// The pacing of the buffer swaps. See wl_frame_linbsd.go.
 	frame wlFramePacer
 
+	// The decorations of the window. See wl_decoration_linbsd.go.
+	decoration wlWindowDecoration
+
 	// focused is the last focus state reported to the shared core.
 	focused bool
 	hovered bool
@@ -203,7 +206,10 @@ type wlLibraryState struct {
 	xdgOutputManager       uintptr // zxdg_output_manager_v1
 	cursorShapeManager     uintptr // wp_cursor_shape_manager_v1
 	cursorShapeDevice      uintptr // wp_cursor_shape_device_v1
+	subcompositor          uintptr // wl_subcompositor
 	shm                    uintptr // wl_shm
+	singlePixelManager     uintptr // wp_single_pixel_buffer_manager_v1
+	decorationManager      uintptr // zxdg_decoration_manager_v1
 
 	// The surface that shows a cursor image, and the cursor themes. See
 	// wl_cursor_linbsd.go.
@@ -221,6 +227,18 @@ type wlLibraryState struct {
 	// The touch point that acts as the pointer. See wl_touch_linbsd.go.
 	touchPointer touchPointer
 	touchWindow  *Window
+
+	// The library that draws decorations on compositors that draw none.
+	libdecor libdecorState
+	// The decorations that the user asked for with the environment
+	// variable, or an empty string.
+	decorationRequest string
+	// The decoration surface that the pointer is over, and the pointer
+	// position on it in logical coordinates.
+	decorationFocus    *Window
+	decorationEdge     wlDecorationEdge
+	decorationPointerX float64
+	decorationPointerY float64
 
 	// Every wl_output that the compositor has announced, including the
 	// ones that the shared core does not know yet.

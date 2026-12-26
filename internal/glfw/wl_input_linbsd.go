@@ -192,6 +192,8 @@ func seatHandleCapabilities(data, seat uintptr, capabilities uint32) {
 			window.platform.wl.hovered = false
 			window.inputCursorEnter(false)
 		}
+		wl.decorationFocus = nil
+		wl.decorationEdge = wlDecorationEdgeNone
 	}
 
 	if capabilities&capabilityKeyboard != 0 && wl.keyboard == 0 {
@@ -356,6 +358,10 @@ func pointerHandleEnter(data, pointer uintptr, serial uint32, surface uintptr, s
 	wl := &_glfw.platformWindow.wl
 	window := wl.windowsBySurface[surface]
 	if window == nil {
+		// The surface may be an edge of the plain decorations. It may also
+		// belong to libdecor, which handles the pointer on its surfaces by
+		// itself.
+		decorationPointerEnter(serial, surface, sx, sy)
 		return
 	}
 
@@ -373,6 +379,8 @@ func pointerHandleEnter(data, pointer uintptr, serial uint32, surface uintptr, s
 
 func pointerHandleLeave(data, pointer uintptr, serial uint32, surface uintptr) {
 	wl := &_glfw.platformWindow.wl
+	wl.decorationFocus = nil
+	wl.decorationEdge = wlDecorationEdgeNone
 	window := wl.pointerFocus
 	if window == nil {
 		return
@@ -385,6 +393,7 @@ func pointerHandleLeave(data, pointer uintptr, serial uint32, surface uintptr) {
 func pointerHandleMotion(data, pointer uintptr, time uint32, sx, sy int32) {
 	window := _glfw.platformWindow.wl.pointerFocus
 	if window == nil {
+		decorationPointerMotion(sx, sy)
 		return
 	}
 	if window.cursorMode == CursorDisabled {
@@ -401,6 +410,7 @@ func pointerHandleButton(data, pointer uintptr, serial uint32, time uint32, butt
 	wl := &_glfw.platformWindow.wl
 	window := wl.pointerFocus
 	if window == nil {
+		decorationPointerButton(serial, button, state == statePressed)
 		return
 	}
 

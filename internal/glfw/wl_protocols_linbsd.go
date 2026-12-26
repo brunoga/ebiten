@@ -68,6 +68,12 @@ const (
 
 	wlOutputRelease = 0
 
+	wlSubcompositorDestroy       = 0
+	wlSubcompositorGetSubsurface = 1
+
+	wlSubsurfaceDestroy     = 0
+	wlSubsurfaceSetPosition = 1
+
 	wlShmCreatePool = 0
 
 	wlShmPoolCreateBuffer = 0
@@ -90,6 +96,9 @@ const (
 	xdgToplevelDestroy         = 0
 	xdgToplevelSetTitle        = 2
 	xdgToplevelSetAppID        = 3
+	xdgToplevelShowWindowMenu  = 4
+	xdgToplevelMove            = 5
+	xdgToplevelResize          = 6
 	xdgToplevelSetMaxSize      = 7
 	xdgToplevelSetMinSize      = 8
 	xdgToplevelSetMaximized    = 9
@@ -120,6 +129,15 @@ const (
 	wpCursorShapeDeviceDestroy  = 0
 	wpCursorShapeDeviceSetShape = 1
 
+	zxdgDecorationManagerDestroy               = 0
+	zxdgDecorationManagerGetToplevelDecoration = 1
+
+	zxdgToplevelDecorationDestroy = 0
+	zxdgToplevelDecorationSetMode = 1
+
+	wpSinglePixelBufferManagerDestroy       = 0
+	wpSinglePixelBufferManagerCreateU32RGBA = 1
+
 	zwpPointerConstraintsDestroy     = 0
 	zwpPointerConstraintsLockPointer = 1
 
@@ -149,6 +167,24 @@ const (
 	xdgToplevelStateSuspended   = 9
 )
 
+// Edges for the xdg_toplevel resize request.
+const (
+	xdgToplevelResizeEdgeTop         = 1
+	xdgToplevelResizeEdgeBottom      = 2
+	xdgToplevelResizeEdgeLeft        = 4
+	xdgToplevelResizeEdgeTopLeft     = 5
+	xdgToplevelResizeEdgeBottomLeft  = 6
+	xdgToplevelResizeEdgeRight       = 8
+	xdgToplevelResizeEdgeTopRight    = 9
+	xdgToplevelResizeEdgeBottomRight = 10
+)
+
+// Modes of the xdg-decoration protocol.
+const (
+	zxdgToplevelDecorationModeClientSide = 1
+	zxdgToplevelDecorationModeServerSide = 2
+)
+
 // The highest version of each global that the platform binds. The listener
 // tables have one handler for each event up to these versions, so a version
 // must not be raised without adding the handlers for the new events.
@@ -161,9 +197,12 @@ const (
 	wpViewporterMaxVersion          = 1
 	wpFractionalScaleMaxVersion     = 1
 	wpCursorShapeManagerMaxVersion  = 1
+	wlSubcompositorMaxVersion       = 1
 	wlShmMaxVersion                 = 1
+	zxdgDecorationManagerMaxVersion = 1
 	zwpPointerConstraintsMaxVersion = 1
 	zwpRelativePointerMaxVersion    = 1
+	wpSinglePixelBufferMaxVersion   = 1
 )
 
 // The interfaces of the protocol extensions. initWaylandProtocols fills them.
@@ -182,6 +221,9 @@ var (
 	wpCursorShapeManagerInterface      = new(wlInterface)
 	wpCursorShapeDeviceInterface       = new(wlInterface)
 	zwpTabletToolInterface             = new(wlInterface)
+	zxdgDecorationManagerInterface     = new(wlInterface)
+	zxdgToplevelDecorationInterface    = new(wlInterface)
+	wpSinglePixelBufferInterface       = new(wlInterface)
 	zwpPointerConstraintsInterface     = new(wlInterface)
 	zwpLockedPointerInterface          = new(wlInterface)
 	zwpConfinedPointerInterface        = new(wlInterface)
@@ -402,6 +444,33 @@ func initWaylandProtocols() {
 		[]wlMessageSpec{
 			{"destroy", "", nil},
 			{"set_shape", "uu", nil},
+		},
+		nil)
+
+	// xdg-decoration, from
+	// unstable/xdg-decoration/xdg-decoration-unstable-v1.xml.
+	zxdgDecorationManagerInterface.define("zxdg_decoration_manager_v1", 1,
+		[]wlMessageSpec{
+			{"destroy", "", nil},
+			{"get_toplevel_decoration", "no", []uintptr{zxdgToplevelDecorationInterface.addr(), xdgToplevelInterface.addr()}},
+		},
+		nil)
+	zxdgToplevelDecorationInterface.define("zxdg_toplevel_decoration_v1", 1,
+		[]wlMessageSpec{
+			{"destroy", "", nil},
+			{"set_mode", "u", nil},
+			{"unset_mode", "", nil},
+		},
+		[]wlMessageSpec{
+			{"configure", "u", nil},
+		})
+
+	// single-pixel-buffer, from
+	// staging/single-pixel-buffer/single-pixel-buffer-v1.xml.
+	wpSinglePixelBufferInterface.define("wp_single_pixel_buffer_manager_v1", 1,
+		[]wlMessageSpec{
+			{"destroy", "", nil},
+			{"create_u32_rgba_buffer", "nuuuu", []uintptr{wlBufferInterface, 0, 0, 0, 0}},
 		},
 		nil)
 

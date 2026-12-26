@@ -137,9 +137,11 @@ var (
 
 	wlCallbackInterface uintptr
 
-	wlShmInterface     uintptr
-	wlShmPoolInterface uintptr
-	wlBufferInterface  uintptr
+	wlSubcompositorInterface uintptr
+	wlSubsurfaceInterface    uintptr
+	wlShmInterface           uintptr
+	wlShmPoolInterface       uintptr
+	wlBufferInterface        uintptr
 )
 
 // loadWaylandLibraries opens libwayland-client and libwayland-egl and
@@ -230,6 +232,8 @@ func loadWaylandLibraries() error {
 	data(&wlKeyboardInterface, "wl_keyboard_interface")
 	data(&wlTouchInterface, "wl_touch_interface")
 	data(&wlCallbackInterface, "wl_callback_interface")
+	data(&wlSubcompositorInterface, "wl_subcompositor_interface")
+	data(&wlSubsurfaceInterface, "wl_subsurface_interface")
 	data(&wlShmInterface, "wl_shm_interface")
 	data(&wlShmPoolInterface, "wl_shm_pool_interface")
 	data(&wlBufferInterface, "wl_buffer_interface")
