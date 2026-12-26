@@ -131,8 +131,15 @@ var (
 	wlRegionInterface     uintptr
 	wlSeatInterface       uintptr
 	wlOutputInterface     uintptr
+	wlPointerInterface    uintptr
+	wlKeyboardInterface   uintptr
+	wlTouchInterface      uintptr
 
 	wlCallbackInterface uintptr
+
+	wlShmInterface     uintptr
+	wlShmPoolInterface uintptr
+	wlBufferInterface  uintptr
 )
 
 // loadWaylandLibraries opens libwayland-client and libwayland-egl and
@@ -219,7 +226,13 @@ func loadWaylandLibraries() error {
 	data(&wlRegionInterface, "wl_region_interface")
 	data(&wlSeatInterface, "wl_seat_interface")
 	data(&wlOutputInterface, "wl_output_interface")
+	data(&wlPointerInterface, "wl_pointer_interface")
+	data(&wlKeyboardInterface, "wl_keyboard_interface")
+	data(&wlTouchInterface, "wl_touch_interface")
 	data(&wlCallbackInterface, "wl_callback_interface")
+	data(&wlShmInterface, "wl_shm_interface")
+	data(&wlShmPoolInterface, "wl_shm_pool_interface")
+	data(&wlBufferInterface, "wl_buffer_interface")
 
 	if missing != "" {
 		return fmt.Errorf("%w: wayland: the symbol %s is missing", ErrPlatformUnavailable, missing)
@@ -374,3 +387,43 @@ func flushDisplay() error {
 	}
 	return nil
 }
+
+// createShmBuffer creates a buffer of shared memory with the given pixels.
+// format is a format of wl_shm, and stride is the length of a row in bytes.
+func createShmBuffer(width, height, stride int, format uint32, pixels []byte) uintptr {
+	wl := &_glfw.platformWindow.wl
+	if wl.shm == 0 || width <= 0 || height <= 0 || len(pixels) != stride*height {
+		return 0
+	}
+
+	fd, err := createAnonymousFile()
+	if err != nil {
+		return 0
+	}
+	defer func() {
+		_ = unix.Close(fd)
+	}()
+	for written := 0; written < len(pixels); {
+		n, err := unix.Pwrite(fd, pixels[written:], int64(written))
+		if err != nil || n <= 0 {
+			return 0
+		}
+		written += n
+	}
+
+	pool := wlConstructor(wl.shm, wlShmCreatePool, wlShmPoolInterface, wlNewID, wlInt(int32(fd)), wlInt(int32(len(pixels))))
+	if pool == 0 {
+		return 0
+	}
+	buffer := wlConstructor(pool, wlShmPoolCreateBuffer, wlBufferInterface,
+		wlNewID, wlInt(0), wlInt(int32(width)), wlInt(int32(height)), wlInt(int32(stride)), wlUint(format))
+	// The buffer keeps the memory of the pool.
+	wlDestroyRequest(pool, wlShmPoolDestroy)
+	return buffer
+}
+
+// The formats of wl_shm.
+const (
+	wlShmFormatARGB8888 = 0
+	wlShmFormatXRGB8888 = 1
+)

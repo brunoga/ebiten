@@ -138,6 +138,9 @@ type wlWindowState struct {
 
 	// Whether the buffer has an alpha channel that the compositor blends.
 	transparent bool
+
+	// The last cursor position in buffer pixels.
+	cursorPosX, cursorPosY float64
 }
 
 type wlMonitorState struct {
@@ -171,6 +174,17 @@ type wlMonitorState struct {
 	reported   wlOutputState
 }
 
+type wlCursorState struct {
+	// The shape in the cursor-shape protocol, for a standard cursor.
+	shape uint32
+
+	// The image of a custom cursor, with its size and its hot spot in
+	// pixels. The buffer is 0 for a standard cursor.
+	buffer        uintptr // wl_buffer
+	width, height int
+	hotX, hotY    int
+}
+
 type wlLibraryState struct {
 	clientHandle uintptr // dlopened libwayland-client
 	eglHandle    uintptr // dlopened libwayland-egl
@@ -179,10 +193,34 @@ type wlLibraryState struct {
 	registry uintptr // wl_registry
 
 	compositor             uintptr // wl_compositor
+	seat                   uintptr // wl_seat
+	pointer                uintptr // wl_pointer
+	keyboard               uintptr // wl_keyboard
+	touch                  uintptr // wl_touch
 	wmBase                 uintptr // xdg_wm_base
 	viewporter             uintptr // wp_viewporter
 	fractionalScaleManager uintptr // wp_fractional_scale_manager_v1
 	xdgOutputManager       uintptr // zxdg_output_manager_v1
+	cursorShapeManager     uintptr // wp_cursor_shape_manager_v1
+	cursorShapeDevice      uintptr // wp_cursor_shape_device_v1
+	shm                    uintptr // wl_shm
+
+	// The surface that shows a cursor image, and the cursor themes. See
+	// wl_cursor_linbsd.go.
+	cursorSurface  uintptr // wl_surface
+	cursorViewport uintptr // wp_viewport
+	cursorTheme    wlCursorThemes
+
+	// The lock of the pointer for the disabled cursor mode.
+	pointerConstraints     uintptr // zwp_pointer_constraints_v1
+	relativePointerManager uintptr // zwp_relative_pointer_manager_v1
+	lockedPointer          uintptr // zwp_locked_pointer_v1
+	relativePointer        uintptr // zwp_relative_pointer_v1
+	lockedWindow           *Window
+
+	// The touch point that acts as the pointer. See wl_touch_linbsd.go.
+	touchPointer touchPointer
+	touchWindow  *Window
 
 	// Every wl_output that the compositor has announced, including the
 	// ones that the shared core does not know yet.
@@ -190,6 +228,26 @@ type wlLibraryState struct {
 
 	// wl_surface to *Window mapping.
 	windowsBySurface map[uintptr]*Window
+
+	pointerFocus  *Window
+	keyboardFocus *Window
+	// The serial of the last pointer enter event, which a cursor change
+	// must name.
+	pointerEnterSerial uint32
+	// The modifier state from the last wl_keyboard modifiers event.
+	modifiers ModifierKey
+	// The scrolling of the current wl_pointer frame.
+	scroll wlScroll
+
+	// The keymap of the keyboard, through libxkbcommon.
+	xkb xkbState
+	// The key that repeats while it is held.
+	repeat keyRepeat
+
+	// Linux key code to GLFW key LUT
+	keycodes [256]Key
+	// GLFW key to Linux key code LUT
+	scancodes [KeyLast + 1]int
 
 	// A pipe that wakes platformWaitEventsWayland.
 	emptyEventPipe [2]int

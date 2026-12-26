@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -32,6 +33,11 @@ func registryHandleGlobal(data, registry uintptr, name uint32, iface uintptr, ve
 	switch goString(iface) {
 	case "wl_compositor":
 		wl.compositor = wlBind(name, wlCompositorInterface, min(version, wlCompositorMaxVersion))
+	case "wl_seat":
+		if wl.seat == 0 {
+			wl.seat = wlBind(name, wlSeatInterface, min(version, wlSeatMaxVersion))
+			wlAddListener(wl.seat, seatListener)
+		}
 	case "wl_output":
 		addOutput(name, version)
 	case "xdg_wm_base":
@@ -47,6 +53,15 @@ func registryHandleGlobal(data, registry uintptr, name uint32, iface uintptr, ve
 		for _, monitor := range wl.outputs {
 			monitor.addXdgOutput()
 		}
+	case "zwp_pointer_constraints_v1":
+		wl.pointerConstraints = wlBind(name, zwpPointerConstraintsInterface.addr(), min(version, zwpPointerConstraintsMaxVersion))
+	case "zwp_relative_pointer_manager_v1":
+		wl.relativePointerManager = wlBind(name, zwpRelativePointerManagerInterface.addr(), min(version, zwpRelativePointerMaxVersion))
+	case "wl_shm":
+		wl.shm = wlBind(name, wlShmInterface, min(version, wlShmMaxVersion))
+	case "wp_cursor_shape_manager_v1":
+		wl.cursorShapeManager = wlBind(name, wpCursorShapeManagerInterface.addr(), min(version, wpCursorShapeManagerMaxVersion))
+		createCursorShapeDevice()
 	}
 }
 
@@ -74,6 +89,10 @@ func platformInitWayland() error {
 	}
 
 	wl.windowsBySurface = map[uintptr]*Window{}
+	createKeyTablesWayland()
+	if err := initXkb(); err != nil {
+		return err
+	}
 
 	if err := unix.Pipe2(wl.emptyEventPipe[:], unix.O_NONBLOCK|unix.O_CLOEXEC); err != nil {
 		return fmt.Errorf("%w: wayland: failed to create the empty event pipe: %v", ErrPlatform, err)
@@ -89,7 +108,7 @@ func platformInitWayland() error {
 
 	// The first roundtrip receives the globals. The second one receives the
 	// first events of the objects that the first one has bound, which
-	// includes the outputs. The third one receives
+	// includes the seat capabilities and the outputs. The third one receives
 	// the events of the objects that the second one has created.
 	for range 3 {
 		if wlDisplayRoundtrip(wl.display) < 0 {
@@ -121,6 +140,33 @@ func platformTerminateWayland() error {
 	}
 	wl.outputs = nil
 
+	if wl.cursorShapeDevice != 0 {
+		wlDestroyRequest(wl.cursorShapeDevice, wpCursorShapeDeviceDestroy)
+		wl.cursorShapeDevice = 0
+	}
+	if wl.cursorShapeManager != 0 {
+		wlDestroyRequest(wl.cursorShapeManager, wpCursorShapeManagerDestroy)
+	}
+	if wl.pointer != 0 {
+		releaseSeatDevice(wl.pointer, wlPointerRelease)
+	}
+	if wl.keyboard != 0 {
+		releaseSeatDevice(wl.keyboard, wlKeyboardRelease)
+	}
+	if wl.touch != 0 {
+		releaseSeatDevice(wl.touch, wlTouchRelease)
+	}
+	if wl.seat != 0 {
+		if wlProxyGetVersion(wl.seat) >= 5 {
+			wlDestroyRequest(wl.seat, wlSeatRelease)
+		} else {
+			wlProxyDestroy(wl.seat)
+		}
+	}
+	terminateCursors()
+	if wl.shm != 0 {
+		wlProxyDestroy(wl.shm)
+	}
 	if wl.xdgOutputManager != 0 {
 		wlDestroyRequest(wl.xdgOutputManager, zxdgOutputManagerDestroy)
 	}
@@ -139,6 +185,8 @@ func platformTerminateWayland() error {
 	if wl.registry != 0 {
 		wlProxyDestroy(wl.registry)
 	}
+
+	terminateXkb()
 
 	wlFlushDisplay(wl.display)
 	wlDisplayDisconnect(wl.display)
@@ -177,6 +225,15 @@ func handleEvents(timeout int) error {
 	if err := flushDisplay(); err != nil {
 		wlDisplayCancelRead(wl.display)
 		return err
+	}
+
+	// A held key repeats on time even when no event arrives, so the wait
+	// ends when the next repeat is due.
+	if d, ok := wl.repeat.wait(time.Now()); ok {
+		ms := int((d + time.Millisecond - 1) / time.Millisecond)
+		if timeout < 0 || ms < timeout {
+			timeout = ms
+		}
 	}
 
 	fds := []unix.PollFd{
@@ -219,6 +276,7 @@ func handleEvents(timeout int) error {
 	if wlDisplayDispatchPending(wl.display) < 0 {
 		return connectionLost()
 	}
+	fireKeyRepeats()
 	return flushDisplay()
 }
 

@@ -8,7 +8,6 @@ package glfw
 
 import (
 	"fmt"
-	"image"
 	"math"
 	"slices"
 
@@ -51,7 +50,6 @@ import (
 //     platformGetWindowFrameSizeWayland, because the platform has no
 //     decorations yet.
 //   - platformAppendVideoModesWayland lists the current mode only.
-//   - The functions of the pointer and the keyboard, which need wl_seat.
 //   - platformSetClipboardStringWayland and
 //     platformGetClipboardStringWayland, which need wl_data_device.
 
@@ -151,6 +149,9 @@ func (w *Window) setScale(scale uint32) {
 
 	s := float32(scale) / wlScaleDenominator
 	w.inputWindowContentScale(s, s)
+
+	// The cursor follows the scale of the window.
+	w.applyCursor()
 }
 
 // updateSizeLimits sends the size limits of the window to the compositor.
@@ -188,14 +189,34 @@ func (w *Window) updateSizeLimits() {
 }
 
 // updateFocus tells the shared core when the input focus of the window has
-// changed. The focus follows the activated state of the window.
+// changed. The focus follows the keyboard. A seat without a keyboard never
+// sends a keyboard enter event, so the focus then follows the activated
+// state of the window.
 func (w *Window) updateFocus() {
-	focused := w.platform.wl.activated && w.platform.wl.visible.Load()
+	wl := &_glfw.platformWindow.wl
+	focused := wl.keyboardFocus == w
+	if wl.keyboard == 0 {
+		focused = w.platform.wl.activated && w.platform.wl.visible.Load()
+	}
 	if focused == w.platform.wl.focused {
 		return
 	}
 	w.platform.wl.focused = focused
 	w.inputWindowFocus(focused)
+}
+
+// inputPointerPos reports a pointer position that arrived in logical
+// surface coordinates as wl_fixed_t values.
+func (w *Window) inputPointerPos(sx, sy int32) {
+	x := wlFixedToFloat(sx)
+	y := wlFixedToFloat(sy)
+	if w.platform.wl.width > 0 && w.platform.wl.height > 0 {
+		x *= float64(w.platform.wl.fbWidth) / float64(w.platform.wl.width)
+		y *= float64(w.platform.wl.fbHeight) / float64(w.platform.wl.height)
+	}
+	w.platform.wl.cursorPosX = x
+	w.platform.wl.cursorPosY = y
+	w.inputCursorPos(x, y)
 }
 
 // wlConfigure is a configuration of a window from the compositor, which
@@ -658,6 +679,20 @@ func (w *Window) platformCreateWindowWayland(wndconfig *wndconfig, ctxconfig *ct
 func (w *Window) platformDestroyWindowWayland() error {
 	wl := &_glfw.platformWindow.wl
 
+	if wl.pointerFocus == w {
+		wl.pointerFocus = nil
+	}
+	if wl.keyboardFocus == w {
+		wl.keyboardFocus = nil
+		wl.repeat.stop()
+	}
+	if wl.lockedWindow == w {
+		unlockPointer()
+	}
+	if wl.touchWindow == w {
+		wl.touchWindow = nil
+		wl.touchPointer = touchPointer{}
+	}
 	if w.monitor != nil && w.monitor.window == w {
 		w.monitor.inputMonitorWindow(nil)
 	}
@@ -982,6 +1017,31 @@ func sendPendingUnfullscreen() {
 	}
 }
 
+func (w *Window) platformGetCursorPosWayland() (xpos, ypos float64, err error) {
+	return w.platform.wl.cursorPosX, w.platform.wl.cursorPosY, nil
+}
+
+func (w *Window) platformSetCursorPosWayland(xpos, ypos float64) error {
+	// A Wayland client cannot move the pointer.
+	return nil
+}
+
+func platformGetScancodeNameWayland(scancode int) (string, error) {
+	if scancode < 0 || scancode > 0xff {
+		return "", fmt.Errorf("%w: wayland: invalid scancode %d", ErrInvalidValue, scancode)
+	}
+	if translateKeyWayland(scancode) == KeyUnknown {
+		return "", nil
+	}
+	return scancodeName(scancode), nil
+}
+
+func platformGetKeyScancodeWayland(key Key) int {
+	// A scancode on Wayland is a Linux key code, which names a physical
+	// key. It is the same in every keymap, so the table is enough.
+	return _glfw.platformWindow.wl.scancodes[key]
+}
+
 // The functions below follow the outputs that show a window.
 
 // placeOnMonitor gives the window a position on the monitor, which is the
@@ -1167,48 +1227,4 @@ func platformSetClipboardStringWayland(str string) error {
 
 func platformGetClipboardStringWayland() (string, error) {
 	return "", fmt.Errorf("%w: wayland: the clipboard is not supported yet", ErrPlatform)
-}
-
-func (w *Window) platformGetCursorPosWayland() (xpos, ypos float64, err error) {
-	return 0, 0, nil
-}
-
-func (w *Window) platformSetCursorPosWayland(xpos, ypos float64) error {
-	return nil
-}
-
-func (w *Window) platformSetCursorModeWayland(mode int) error {
-	return nil
-}
-
-func (w *Window) platformSetRawMouseMotionWayland(enabled bool) error {
-	return nil
-}
-
-func platformRawMouseMotionSupportedWayland() bool {
-	return false
-}
-
-func platformGetScancodeNameWayland(scancode int) (string, error) {
-	return "", nil
-}
-
-func platformGetKeyScancodeWayland(key Key) int {
-	return -1
-}
-
-func (c *Cursor) platformCreateCursorWayland(img *image.NRGBA, xhot, yhot int) error {
-	return nil
-}
-
-func (c *Cursor) platformCreateStandardCursorWayland(shape StandardCursor) error {
-	return nil
-}
-
-func (c *Cursor) platformDestroyCursorWayland() error {
-	return nil
-}
-
-func (w *Window) platformSetCursorWayland(cursor *Cursor) error {
-	return nil
 }

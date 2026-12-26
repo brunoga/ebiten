@@ -45,6 +45,7 @@ const (
 
 	wlSurfaceDestroy         = 0
 	wlSurfaceAttach          = 1
+	wlSurfaceDamage          = 2
 	wlSurfaceFrame           = 3
 	wlSurfaceSetOpaqueRegion = 4
 	wlSurfaceCommit          = 6
@@ -53,7 +54,26 @@ const (
 	wlRegionDestroy = 0
 	wlRegionAdd     = 1
 
+	wlSeatGetPointer  = 0
+	wlSeatGetKeyboard = 1
+	wlSeatGetTouch    = 2
+	wlSeatRelease     = 3
+
+	wlPointerSetCursor = 0
+	wlPointerRelease   = 1
+
+	wlKeyboardRelease = 0
+
+	wlTouchRelease = 0
+
 	wlOutputRelease = 0
+
+	wlShmCreatePool = 0
+
+	wlShmPoolCreateBuffer = 0
+	wlShmPoolDestroy      = 1
+
+	wlBufferDestroy = 0
 )
 
 // Request opcodes of the protocol extensions.
@@ -62,9 +82,10 @@ const (
 	xdgWmBaseGetXdgSurface = 2
 	xdgWmBasePong          = 3
 
-	xdgSurfaceDestroy      = 0
-	xdgSurfaceGetToplevel  = 1
-	xdgSurfaceAckConfigure = 4
+	xdgSurfaceDestroy           = 0
+	xdgSurfaceGetToplevel       = 1
+	xdgSurfaceSetWindowGeometry = 3
+	xdgSurfaceAckConfigure      = 4
 
 	xdgToplevelDestroy         = 0
 	xdgToplevelSetTitle        = 2
@@ -92,7 +113,28 @@ const (
 	zxdgOutputManagerGetXdgOutput = 1
 
 	zxdgOutputDestroy = 0
+
+	wpCursorShapeManagerDestroy    = 0
+	wpCursorShapeManagerGetPointer = 1
+
+	wpCursorShapeDeviceDestroy  = 0
+	wpCursorShapeDeviceSetShape = 1
+
+	zwpPointerConstraintsDestroy     = 0
+	zwpPointerConstraintsLockPointer = 1
+
+	zwpLockedPointerDestroy = 0
+
+	zwpRelativePointerManagerDestroy            = 0
+	zwpRelativePointerManagerGetRelativePointer = 1
+
+	zwpRelativePointerDestroy = 0
 )
+
+// zwpPointerConstraintsLifetimePersistent asks for a pointer lock that the
+// compositor takes away while the window has no focus and gives back when
+// the focus returns.
+const zwpPointerConstraintsLifetimePersistent = 2
 
 // States in the array of the xdg_toplevel configure event.
 const (
@@ -111,27 +153,40 @@ const (
 // tables have one handler for each event up to these versions, so a version
 // must not be raised without adding the handlers for the new events.
 const (
-	wlCompositorMaxVersion      = 6
-	wlOutputMaxVersion          = 4
-	xdgWmBaseMaxVersion         = 6
-	zxdgOutputManagerMaxVersion = 3
-	wpViewporterMaxVersion      = 1
-	wpFractionalScaleMaxVersion = 1
+	wlCompositorMaxVersion          = 6
+	wlSeatMaxVersion                = 5
+	wlOutputMaxVersion              = 4
+	xdgWmBaseMaxVersion             = 6
+	zxdgOutputManagerMaxVersion     = 3
+	wpViewporterMaxVersion          = 1
+	wpFractionalScaleMaxVersion     = 1
+	wpCursorShapeManagerMaxVersion  = 1
+	wlShmMaxVersion                 = 1
+	zwpPointerConstraintsMaxVersion = 1
+	zwpRelativePointerMaxVersion    = 1
 )
 
 // The interfaces of the protocol extensions. initWaylandProtocols fills them.
 var (
-	xdgWmBaseInterface                = new(wlInterface)
-	xdgPositionerInterface            = new(wlInterface)
-	xdgSurfaceInterface               = new(wlInterface)
-	xdgToplevelInterface              = new(wlInterface)
-	xdgPopupInterface                 = new(wlInterface)
-	wpViewporterInterface             = new(wlInterface)
-	wpViewportInterface               = new(wlInterface)
-	wpFractionalScaleManagerInterface = new(wlInterface)
-	wpFractionalScaleInterface        = new(wlInterface)
-	zxdgOutputManagerInterface        = new(wlInterface)
-	zxdgOutputInterface               = new(wlInterface)
+	xdgWmBaseInterface                 = new(wlInterface)
+	xdgPositionerInterface             = new(wlInterface)
+	xdgSurfaceInterface                = new(wlInterface)
+	xdgToplevelInterface               = new(wlInterface)
+	xdgPopupInterface                  = new(wlInterface)
+	wpViewporterInterface              = new(wlInterface)
+	wpViewportInterface                = new(wlInterface)
+	wpFractionalScaleManagerInterface  = new(wlInterface)
+	wpFractionalScaleInterface         = new(wlInterface)
+	zxdgOutputManagerInterface         = new(wlInterface)
+	zxdgOutputInterface                = new(wlInterface)
+	wpCursorShapeManagerInterface      = new(wlInterface)
+	wpCursorShapeDeviceInterface       = new(wlInterface)
+	zwpTabletToolInterface             = new(wlInterface)
+	zwpPointerConstraintsInterface     = new(wlInterface)
+	zwpLockedPointerInterface          = new(wlInterface)
+	zwpConfinedPointerInterface        = new(wlInterface)
+	zwpRelativePointerManagerInterface = new(wlInterface)
+	zwpRelativePointerInterface        = new(wlInterface)
 )
 
 // wlProtocolMemory refers to all the memory that the interfaces above point
@@ -238,6 +293,7 @@ func initWaylandProtocols() {
 	// only have to exist because requests of other interfaces refer to them.
 	xdgPositionerInterface.define("xdg_positioner", 6, nil, nil)
 	xdgPopupInterface.define("xdg_popup", 6, nil, nil)
+	zwpTabletToolInterface.define("zwp_tablet_tool_v2", 1, nil, nil)
 
 	// xdg-shell, from stable/xdg-shell/xdg-shell.xml.
 	xdgWmBaseInterface.define("xdg_wm_base", 6,
@@ -332,5 +388,59 @@ func initWaylandProtocols() {
 			{"done", "", nil},
 			{"name", "2s", nil},
 			{"description", "2s", nil},
+		})
+
+	// cursor-shape, from staging/cursor-shape/cursor-shape-v1.xml.
+	wpCursorShapeManagerInterface.define("wp_cursor_shape_manager_v1", 1,
+		[]wlMessageSpec{
+			{"destroy", "", nil},
+			{"get_pointer", "no", []uintptr{wpCursorShapeDeviceInterface.addr(), wlPointerInterface}},
+			{"get_tablet_tool_v2", "no", []uintptr{wpCursorShapeDeviceInterface.addr(), zwpTabletToolInterface.addr()}},
+		},
+		nil)
+	wpCursorShapeDeviceInterface.define("wp_cursor_shape_device_v1", 1,
+		[]wlMessageSpec{
+			{"destroy", "", nil},
+			{"set_shape", "uu", nil},
+		},
+		nil)
+
+	// pointer-constraints, from
+	// unstable/pointer-constraints/pointer-constraints-unstable-v1.xml. The
+	// platform never confines the pointer, so the interface of a confined
+	// pointer only has to exist.
+	zwpConfinedPointerInterface.define("zwp_confined_pointer_v1", 1, nil, nil)
+	zwpPointerConstraintsInterface.define("zwp_pointer_constraints_v1", 1,
+		[]wlMessageSpec{
+			{"destroy", "", nil},
+			{"lock_pointer", "noo?ou", []uintptr{zwpLockedPointerInterface.addr(), wlSurfaceInterface, wlPointerInterface, wlRegionInterface, 0}},
+			{"confine_pointer", "noo?ou", []uintptr{zwpConfinedPointerInterface.addr(), wlSurfaceInterface, wlPointerInterface, wlRegionInterface, 0}},
+		},
+		nil)
+	zwpLockedPointerInterface.define("zwp_locked_pointer_v1", 1,
+		[]wlMessageSpec{
+			{"destroy", "", nil},
+			{"set_cursor_position_hint", "ff", nil},
+			{"set_region", "?o", []uintptr{wlRegionInterface}},
+		},
+		[]wlMessageSpec{
+			{"locked", "", nil},
+			{"unlocked", "", nil},
+		})
+
+	// relative-pointer, from
+	// unstable/relative-pointer/relative-pointer-unstable-v1.xml.
+	zwpRelativePointerManagerInterface.define("zwp_relative_pointer_manager_v1", 1,
+		[]wlMessageSpec{
+			{"destroy", "", nil},
+			{"get_relative_pointer", "no", []uintptr{zwpRelativePointerInterface.addr(), wlPointerInterface}},
+		},
+		nil)
+	zwpRelativePointerInterface.define("zwp_relative_pointer_v1", 1,
+		[]wlMessageSpec{
+			{"destroy", "", nil},
+		},
+		[]wlMessageSpec{
+			{"relative_motion", "uuffff", nil},
 		})
 }

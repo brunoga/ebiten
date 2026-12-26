@@ -100,6 +100,9 @@ type platformMonitorState struct {
 
 type platformCursorState struct {
 	handle _XID
+
+	// The state of the cursor on the Wayland platform.
+	wl wlCursorState
 }
 
 type platformLibraryWindowState struct {
