@@ -180,11 +180,30 @@ func (f *wlFramePacer) beforeSwap(w *Window) {
 		return
 	}
 
+	n := f.interval.Load()
+	paced := n > 1 && f.timer != 0 && f.refreshRate.Load() > 0
+	var step int64
+	if paced {
+		step = int64(n) * int64(time.Second) / int64(f.refreshRate.Load())
+	}
+
 	if f.callback != 0 {
-		arrived := f.wait(time.Duration(f.timeout.Load()))
-		// A callback that did not arrive in time belongs to a frame that
-		// the compositor does not show. It is dropped, so that a window
-		// that is shown again does not wait for it.
+		// A frame that carries a time is shown one step later, and so is its callback. The
+		// limit of the wait must be longer than that, or every wait would end early.
+		timeout := time.Duration(f.timeout.Load())
+		if paced {
+			timeout = max(timeout, time.Duration(step)*3/2)
+		}
+		if !f.wait(timeout) {
+			// The callback did not arrive in time, so the compositor does not show the
+			// window. The callback stays, and no further one is asked for until it has
+			// arrived. A compositor keeps every callback until it paints the surface the
+			// next time, so a new one with each swap of a hidden window would pile up
+			// there without a limit. The frame also carries no time, because a compositor
+			// may never apply a commit with a time to a surface that it does not paint.
+			f.target = 0
+			return
+		}
 		f.dropCallback()
 
 		// Without wp_commit_timer_v1, a swap interval above 1 is a wait
@@ -192,9 +211,8 @@ func (f *wlFramePacer) beforeSwap(w *Window) {
 		// refresh, and a swap now would be shown with the next one, so the
 		// wait ends a little after the last of the further refreshes
 		// began. It is not exact, because a compositor begins its refreshes
-		// at varying times. A hidden window does not wait, because the
-		// first wait already ran into its limit.
-		if n := f.interval.Load(); arrived && n > 1 && f.timer == 0 {
+		// at varying times.
+		if n > 1 && f.timer == 0 {
 			if hz := f.refreshRate.Load(); hz > 0 {
 				period := time.Second / time.Duration(hz)
 				time.Sleep(time.Duration(n-1)*period + period/4)
@@ -204,18 +222,21 @@ func (f *wlFramePacer) beforeSwap(w *Window) {
 
 	// With wp_commit_timer_v1 the frame carries the time at which it is to
 	// be shown, and the compositor holds it back until then. Each frame
-	// gets a time one interval after the frame before it. The first frame,
-	// and a frame after the program fell more than an interval behind,
-	// start a new rhythm from now.
-	if n := f.interval.Load(); n > 1 && f.timer != 0 && f.refreshRate.Load() > 0 {
-		step := int64(n) * int64(time.Second) / int64(f.refreshRate.Load())
+	// gets a time one step after the frame before it. The first frame,
+	// and a frame after the program fell more than a step behind, start a
+	// new rhythm from now. The time is never much more than a step ahead of
+	// now, so the program cannot run ahead of the display.
+	if paced {
 		var ts unix.Timespec
 		_ = unix.ClockGettime(unix.CLOCK_MONOTONIC, &ts)
 		now := ts.Nano()
 		if f.target == 0 || f.target < now-step {
 			f.target = now
 		}
-		f.target += step
+		// The callback of the frame before arrives when the compositor begins the refresh
+		// that shows it, which is up to one refresh before its time. So the lead may be a
+		// step and a refresh, or the rhythm would creep ahead by that much with every frame.
+		f.target = min(f.target+step, now+step+step/int64(n))
 		// The time is aimed at half a refresh before the one that is
 		// wanted, so that a small error of the clock does not move the
 		// frame to a neighbour.
