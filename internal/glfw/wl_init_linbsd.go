@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"math"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/unix"
 )
@@ -20,6 +21,20 @@ func wlBind(name uint32, iface uintptr, version uint32) uintptr {
 	// The request has the signature "usun". The library sends the name of
 	// the interface and the version for the untyped new_id by itself, but
 	// the array must still hold them.
+	//
+	// The version is also limited by the one that the interface has in the
+	// library that is loaded. The core interfaces come from that library,
+	// which may be older than the compositor. An object of a version that the
+	// library does not know would get events that the library cannot decode,
+	// and the library ends the connection on the first of them. An interface
+	// of a protocol extension is Go memory, which must not be reached through
+	// an integer address, and the platform defines it at the version it
+	// handles anyway.
+	if _, ok := wlExtensionInterfaceNames[iface]; !ok {
+		if v := (*wlInterface)(unsafe.Pointer(iface)).version; v > 0 && version > uint32(v) {
+			version = uint32(v)
+		}
+	}
 	ifaceName := wlInterfaceName(iface)
 	args := []wlArgument{wlUint(name), wlArgument(ifaceName), wlUint(version), wlNewID}
 	return wlMarshal(_glfw.platformWindow.wl.registry, wlRegistryBind, iface, version, 0, args)
@@ -137,6 +152,16 @@ func platformInitWayland() error {
 	}
 	if wl.wmBase == 0 {
 		return fmt.Errorf("%w: wayland: the compositor has no xdg_wm_base", ErrPlatform)
+	}
+
+	// A compositor without an output, or a system on which EGL does not work
+	// on Wayland, cannot show a window. Both are found here, where the caller
+	// can still choose X11, and not when the first window is created.
+	if len(wl.outputs) == 0 {
+		return fmt.Errorf("%w: wayland: the compositor has no output", ErrPlatformUnavailable)
+	}
+	if err := initEGL(); err != nil {
+		return err
 	}
 
 	initDecorations()
